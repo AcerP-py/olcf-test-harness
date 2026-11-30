@@ -3,14 +3,15 @@ import re
 from abc import ABC, abstractmethod
 from typing import Optional
 
-from oth.libraries.output_hub import OutputHub
 
-
-class SchedulerJob(ABC):
+class SchedulerJob:
     """Scheduler job class."""
 
     def __init__(
-        self, batch_script: str, id: Optional[str] = None, name: Optional[str] = None
+        self,
+        batch_script: str,
+        id: Optional[str] = None,  # noqa: A002
+        name: Optional[str] = None,
     ):
         self.batch_script: str = batch_script
         self.id: Optional[str] = id
@@ -28,8 +29,7 @@ class BaseScheduler(ABC):
         r"\d+"
     )  # Python 3.6 does not have a public type for a compiled regex
 
-    def __init__(self, logger: OutputHub, use_jinja2: bool = False):
-        self._logger: OutputHub = logger
+    def __init__(self, use_jinja2: bool = False):
         self._use_jinja2: bool = use_jinja2
 
     def _setup_job_env(self) -> None:

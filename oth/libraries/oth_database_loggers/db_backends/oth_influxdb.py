@@ -9,7 +9,8 @@ from urllib.parse import urlparse
 
 import requests
 
-from oth.config import othctl_runtime_config
+from oth.config import get_config
+from oth.libraries.output_hub import oh
 
 from .base_db import BaseDBLogger
 
@@ -20,7 +21,7 @@ class InfluxDBLogger(BaseDBLogger):
     """
 
     # Influx key identifiers.
-    INFLUX_TAGS = [  # noqa: RUF012
+    INFLUX_TAGS = [
         "test_id",
         "app",
         "test",
@@ -29,7 +30,7 @@ class InfluxDBLogger(BaseDBLogger):
     ]
 
     # Excludes test_instance, since that is comma-separated values derived from other fields
-    INFLUX_EVENT_FIELDS = [  # noqa: RUF012
+    INFLUX_EVENT_FIELDS = [
         "build_directory",
         "event_filename",
         "event_name",
@@ -60,14 +61,11 @@ class InfluxDBLogger(BaseDBLogger):
     #                                                                 @
     # @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 
-    def __init__(self, uri="", token="", logger=None, check_health=True):
+    def __init__(self, uri="", token="", check_health=True):
 
         # Initialize parent so that config vars are accessible
         super().__init__()
 
-        # This function can't be reached except through the parent
-        # oth_database_logger, which checks if the logger is not None
-        self.__logger = logger
         self.full_uri = uri
         self.token = token
         self.check_health = check_health
@@ -75,10 +73,10 @@ class InfluxDBLogger(BaseDBLogger):
         self.url = None
         self.bucket = None
         self.org = None
-        self.bucket = othctl_runtime_config.influxdb_bucket
-        self.org = othctl_runtime_config.influxdb_org
-        self.precision = othctl_runtime_config.influxdb_precision
-        self.dryrun = othctl_runtime_config.influxdb_dry_run == "1"
+        self.bucket = get_config().influxdb_bucket
+        self.org = get_config().influxdb_org
+        self.precision = get_config().influxdb_precision
+        self.dryrun = get_config().influxdb_dry_run == "1"
 
         self._validate_uri()
 
@@ -116,7 +114,7 @@ class InfluxDBLogger(BaseDBLogger):
         """
         Posts the event to InfluxDB.
         """
-        self.__logger.log_debug(
+        oh.log_debug(
             f"Posting event {event_dict['event_name']} for test id: {event_dict['test_id']} to Influx"
         )
 
@@ -125,7 +123,7 @@ class InfluxDBLogger(BaseDBLogger):
 
         # Check that required tags exist
         for tag_name in self.INFLUX_TAGS:
-            if not tag_name in event_dict:
+            if tag_name not in event_dict:
                 message = "Could not find required InfluxDB tag in event dictionary: {tag_name}"
                 raise ValueError(message)
             influx_event_record_string += f",{tag_name}={event_dict[tag_name]}"
@@ -137,10 +135,10 @@ class InfluxDBLogger(BaseDBLogger):
             if field_name == "output_txt":
                 # don't add output_txt yet
                 continue
-            elif not field_name in event_dict:
+            elif field_name not in event_dict:
                 # We don't expect the comment to be populated yet.
                 if field_name != "comment":
-                    self.__logger.log_warning(
+                    oh.log_warning(
                         f"Couldn't find InfluxDB field: {field_name}. Setting to NOVALUE"
                     )
                 event_dict[field_name] = self.NO_VALUE
@@ -149,17 +147,15 @@ class InfluxDBLogger(BaseDBLogger):
             )
             sep = ","
 
-        if not "output_txt" in event_dict:
+        if "output_txt" not in event_dict:
             # Add handling for pasting outputs to influxdb
             if event_dict["event_name"] == "build_end":
                 file_name = os.path.join(
                     event_dict["build_directory"], "output_build.txt"
                 )
-                self.__logger.log_debug(
-                    f"Using {file_name} for build output for Influx"
-                )
+                oh.log_debug(f"Using {file_name} for build output for Influx")
                 if Path(file_name).exists():
-                    with open(file_name, "r") as f:
+                    with open(file_name) as f:
                         output = f.read()
                         # Truncate to 1 kb
                         output = output[-1024:].replace('"', '\\"')
@@ -170,11 +166,9 @@ class InfluxDBLogger(BaseDBLogger):
                     )
             elif event_dict["event_name"] == "submit_end":
                 file_name = os.path.join(event_dict["run_archive"], "submit.err")
-                self.__logger.log_debug(
-                    f"Using {file_name} for submit errors for Influx"
-                )
+                oh.log_debug(f"Using {file_name} for submit errors for Influx")
                 if Path(file_name).exists():
-                    with open(file_name, "r") as f:
+                    with open(file_name) as f:
                         output = f.read()
                         # Truncate to 1 kb
                         output = output[-1024:].replace('"', '\\"')
@@ -188,12 +182,10 @@ class InfluxDBLogger(BaseDBLogger):
                 for file_name in glob.glob(
                     event_dict["run_archive"] + "/*.o" + event_dict["job_id"]
                 ):
-                    self.__logger.log_debug(
-                        f"Using {file_name} for job output for Influx"
-                    )
+                    oh.log_debug(f"Using {file_name} for job output for Influx")
                     if Path(file_name).exists():
                         found_job_file = True
-                        with open(file_name, "r") as f:
+                        with open(file_name) as f:
                             output = f.read()
                             # Truncate to 1 kb
                             output = output[-1024:].replace('"', '\\"')
@@ -204,11 +196,9 @@ class InfluxDBLogger(BaseDBLogger):
                     )
             elif event_dict["event_name"] == "check_end":
                 file_name = os.path.join(event_dict["run_archive"], "output_check.txt")
-                self.__logger.log_debug(
-                    f"Using {file_name} for check output for Influx"
-                )
+                oh.log_debug(f"Using {file_name} for check output for Influx")
                 if Path(file_name).exists():
-                    with open(file_name, "r") as f:
+                    with open(file_name) as f:
                         output = f.read()
                         # Truncate to 1 kb
                         output = output[-1024:].replace('"', '\\"')
@@ -245,7 +235,7 @@ class InfluxDBLogger(BaseDBLogger):
         """
         Posts metrics to InfluxDB.
         """
-        self.__logger.log_debug(
+        oh.log_debug(
             f"Posting metrics from test id: {test_info_dict['test_id']} to InfluxDB"
         )
 
@@ -254,7 +244,7 @@ class InfluxDBLogger(BaseDBLogger):
 
         # Check that required tags exist
         for tag_name in self.INFLUX_TAGS:
-            if not tag_name in test_info_dict:
+            if tag_name not in test_info_dict:
                 message = "Could not find required InfluxDB tag in metrics dictionary: {tag_name}"
                 raise ValueError(message)
             influx_event_record_string += f",{tag_name}={test_info_dict[tag_name]}"
@@ -286,7 +276,7 @@ class InfluxDBLogger(BaseDBLogger):
         """
         Send node health data to InfluxDB
         """
-        self.__logger.log_debug(
+        oh.log_debug(
             f"Posting node health data from test id: {test_info_dict['test_id']} to InfluxDB"
         )
 
@@ -294,7 +284,7 @@ class InfluxDBLogger(BaseDBLogger):
 
         # Check that test_info_dict provided all required tags
         for t in required_tags:
-            if not t in test_info_dict:
+            if t not in test_info_dict:
                 raise ValueError(
                     f"Test info provided to node health logging missing tag: {t}"
                 )
@@ -305,13 +295,13 @@ class InfluxDBLogger(BaseDBLogger):
         # find and read node location file -- json file
         use_node_location_file = True
 
-        if othctl_runtime_config.node_metadata_file.lower() == "none":
+        if str(get_config().node_metadata_file).lower() == "none":
             use_node_location_file = False
         else:
             # else, we assume it is a path and we look for it
-            if not Path(othctl_runtime_config.node_metadata_file).exists():
+            if not Path(str(get_config().node_metadata_file)).exists():
                 raise ValueError(
-                    f"The OTHCTL_NODE_LOCATION_FILE does not exist at {othctl_runtime_config.node_metadata_file}"
+                    f"The OTHCTL_NODE_LOCATION_FILE does not exist at {get_config().node_metadata_file}"
                 )
 
         node_locations = {}
@@ -319,7 +309,7 @@ class InfluxDBLogger(BaseDBLogger):
         # check if it's a file in valid JSON format
         # each entry is node_name: { 'status': 'FAILED'|'SUCCESS', 'message': '' }
         if use_node_location_file:
-            with open(othctl_runtime_config.node_metadata_file, "r") as f:
+            with open(str(get_config().node_metadata_file)) as f:
                 # if this generates an exception, it will be caught by parent class
                 node_locations = json.loads(f.read())
         # collect all node health lines, then post in one single batch
@@ -356,7 +346,7 @@ class InfluxDBLogger(BaseDBLogger):
         """
         Posts external metrics to InfluxDB.
         """
-        self.__logger.log_debug("Posting external metrics to InfluxDB")
+        oh.log_debug("Posting external metrics to InfluxDB")
 
         # Initialize the tags for record string
         influx_event_record_string = table
@@ -390,7 +380,7 @@ class InfluxDBLogger(BaseDBLogger):
             "Accept": "application/json",
         }
 
-        self.__logger.log_debug(
+        oh.log_debug(
             f"Using the following endpoint for InfluxDB health check and bucket verification: {self.url}/api/v2/buckets"
         )
         r = requests.get(f"{self.url}/api/v2/buckets", headers=headers)
@@ -402,11 +392,11 @@ class InfluxDBLogger(BaseDBLogger):
         try:
             resp = r.json()
             json_success = True
-        except Exception:  # noqa: BLE001, S110
+        except Exception:
             pass
         if not json_success:
             return "JSON response in is_alive() failed to parse."
-        if not "buckets" in resp:
+        if "buckets" not in resp:
             return "no buckets found in the InfluxDB instance"
         found_bucket = False
         for b in resp["buckets"]:
@@ -434,12 +424,12 @@ class InfluxDBLogger(BaseDBLogger):
             "Accept": "application/json",
         }
 
-        self.__logger.log_debug(f"Sending query: {query} to: {self.url}/api/v2/query")
+        oh.log_debug(f"Sending query: {query} to: {self.url}/api/v2/query")
         r = requests.post(
             f"{self.url}/api/v2/query?org={self.org}", data=query, headers=headers
         )
         if int(r.status_code) >= 400:
-            self.__logger.log_error(
+            oh.log_error(
                 f"InfluxDB request failed. status_code = {r.status_code}, text = {r.text}, reason = {r.reason}"
             )
             return []
@@ -455,14 +445,14 @@ class InfluxDBLogger(BaseDBLogger):
                 # Empty row, usually just a spacing formality
                 continue
             if len(resp[entry_index]) < len(col_names):
-                self.__logger.log_error(
+                oh.log_error(
                     f"Not enough columns in row. Skipping row: {resp[entry_index]}."
                 )
                 continue
             # First column is useless
             for c_index in range(1, len(col_names)):
                 # Ignore result, table & _time
-                if not col_names[c_index] in ["result", "table", "_time"]:
+                if col_names[c_index] not in ["result", "table", "_time"]:
                     data_tmp[col_names[c_index]] = resp[entry_index][c_index]
             ret_data.append(data_tmp)
         return ret_data
@@ -523,20 +513,20 @@ class InfluxDBLogger(BaseDBLogger):
         """
 
         if self.dryrun:
-            self.__logger.log_info(f"InfluxDB dry-run is set. Message: {message}")
+            oh.log_info(f"InfluxDB dry-run is set. Message: {message}")
             return True
 
-        self.__logger.log_debug(f"Sending message to InfluxDB: {message}")
+        oh.log_debug(f"Sending message to InfluxDB: {message}")
         # We do not catch the exception here -- it will be caught in the database manager class
         r = requests.post(full_url, data=message.encode("utf-8"), headers=headers)
 
         if r.status_code == 200 or r.status_code == 204:
-            self.__logger.log_debug(
+            oh.log_debug(
                 f"Logged to InfluxDB successfully ({r.status_code}, {r.reason}): {message}"
             )
             return True
         else:
-            self.__logger.log_error(
+            oh.log_error(
                 f"Failed to post to InfluxDB. Message: {message}, Response: {r.status_code} - {r.reason}"
             )
             return False

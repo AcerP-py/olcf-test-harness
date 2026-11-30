@@ -16,6 +16,7 @@ except ModuleNotFoundError:
 
 # Harness imports
 from oth.libraries import rgt_utilities
+from oth.libraries.output_hub import oh
 from oth.libraries.rgt_utilities import oth_variable_name_modification
 
 
@@ -23,7 +24,7 @@ class RgtTest:
     """This class is the abstraction of regression test input file."""
 
     # TODO -- Python3.7+, add typing.ClassVar spec
-    HARNESS_SECTION_KEYS = {  # noqa: RUF012
+    HARNESS_SECTION_KEYS = {
         "application_test_results_dir": "results_dir",
         "application_test_work_dir": "working_dir",
         "application_test_build_dir": "build_dir",
@@ -318,9 +319,9 @@ class RgtTest:
                 f"Test input file not found: {self.test_input_filename}"
             )
 
-    def print_test_parameters(self, logger):
-        self._print_builtin_parameters(logger)
-        self._print_user_parameters(logger)
+    def print_test_parameters(self):
+        self._print_builtin_parameters()
+        self._print_user_parameters()
 
     # Private methods
 
@@ -352,7 +353,7 @@ class RgtTest:
         rgt_test_config = configparser.ConfigParser()
         rgt_test_config.read(self.test_input_filename)
 
-        if not "Replacements" in rgt_test_config:
+        if "Replacements" not in rgt_test_config:
             raise ValueError("Missing [Replacements] section in test input")
         else:
             replace = rgt_test_config["Replacements"]
@@ -373,11 +374,11 @@ class RgtTest:
             self.test_environment = env_vars
 
     def _read_rgt_input_yaml(self):
-        with open(self.test_input_filename, "r") as file:
+        with open(self.test_input_filename) as file:
             test_yaml_raw = yaml.safe_load(file)
 
         # Catch a few fatal errors and throw exceptions if encountered
-        if not "replacements" in test_yaml_raw:
+        if "replacements" not in test_yaml_raw:
             raise ValueError("Missing Replacements section in YAML test input")
         elif "variables" in test_yaml_raw and not isinstance(
             test_yaml_raw["variables"], dict
@@ -491,7 +492,7 @@ class RgtTest:
                         )
 
             if ("valid" in params and k in self.builtin_parameters) and (
-                valid_type == False or not params["valid"](self.builtin_parameters[k])
+                not valid_type or not params["valid"](self.builtin_parameters[k])
             ):
                 errs.append(f"\tTest input parameter {k} failed validation!")
 
@@ -501,21 +502,21 @@ class RgtTest:
             err_msg += "\n".join(errs)
             raise ValueError(err_msg)
 
-    def _print_user_parameters(self, logger):
-        logger.log_info("OTHCTL Test Parameters - User")
-        logger.log_info("==========================")
+    def _print_user_parameters(self):
+        oh.log_info("OTHCTL Test Parameters - User")
+        oh.log_info("==========================")
         for k, v in (self.user_parameters).items():
-            logger.log_info(f"{k}={v}")
+            oh.log_info(f"{k}={v}")
 
-    def _print_builtin_parameters(self, logger):
-        logger.log_info("OTHCTL Test Parameters - Builtin")
-        logger.log_info("=============================")
+    def _print_builtin_parameters(self):
+        oh.log_info("OTHCTL Test Parameters - Builtin")
+        oh.log_info("=============================")
         for k, v in (self.builtin_parameters).items():
-            logger.log_info(f"{k}={v}")
+            oh.log_info(f"{k}={v}")
 
     def _set_user_param(self, key, val):
         self.__user_params[key] = val
 
 
 if __name__ == "__main__":
-    print("This is the RgtTest class")
+    oh.print("This is the RgtTest class")

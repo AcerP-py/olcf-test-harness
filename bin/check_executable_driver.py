@@ -15,7 +15,7 @@ from oth.libraries.apptest import subtest
 from oth.libraries.subtest_factory import SubtestFactory
 from oth.libraries.layout_of_apps_directory import get_layout_from_runarchivedir
 from oth.libraries.layout_of_apps_directory import get_path_to_logfile_from_runarchivedir
-from oth.libraries.output_hub import OutputHub
+from oth.libraries.output_hub import oh
 
 #
 # Author: Arnold Tharrington, Scientific Computing Group
@@ -30,32 +30,13 @@ from oth.libraries.output_hub import OutputHub
 # It is designed such that it will be called from the Scripts directory.
 #
 
-MODULE_THRESHOLD_LOG_LEVEL = "DEBUG"
-"""str : The logging level for this module. """
-
-MODULE_LOGGER_NAME = "check_executable_driver"
-"""The logger name for this module."""
-
-def get_log_level():
-    """Returns the test harness driver threshold log level.
-
-    Returns
-    -------
-    int 
-    """
-    return MODULE_THRESHOLD_LOG_LEVEL
-
-def get_logger_name():
-    """Returns the logger name for this module."""
-    return MODULE_LOGGER_NAME 
-
 def usage():
-    print ("Usage: check_executable_driver.py [-h|--help] [-i <test_id_string>] -p <path_to_results>")
-    print ("A driver program that calls check_executable.x")
-    print
-    print ("-h, --help            Prints usage information.")
-    print ("-p <path_to_results>  The absoulte path to the results of a test.")
-    print ("-i <test_id_string>   The test's unique id.")
+    oh.print("Usage: check_executable_driver.py [-h|--help] [-i <test_id_string>] -p <path_to_results>")
+    oh.print("A driver program that calls check_executable.x")
+    oh.print("")
+    oh.print("-h, --help            Prints usage information.")
+    oh.print("-p <path_to_results>  The absoulte path to the results of a test.")
+    oh.print("-i <test_id_string>   The test's unique id.")
 
 def main():
 
@@ -95,24 +76,17 @@ def main():
 
     if test_id_string != None:
         if testid != test_id_string:
-            print("ERROR: user-provided test id", test_id_string, "does not match run archive id", testid)
+            oh.log_error(f"user-provided test id {test_id_string} does not match run archive id {testid}.")
             sys.exit(1)
 
-    logger_threshold = "INFO"
-    fh_threshold_log_level = "INFO"
-    ch_threshold_log_level = "WARNING"
-    fh_filepath = get_path_to_logfile_from_runarchivedir(path_to_results)
-    a_logger = OutputHub(
-        name=get_logger_name(),
-        log_file=fh_filepath,
-        log_level=logger_threshold,
-        console_log_level=ch_threshold_log_level,
-        file_log_level=fh_threshold_log_level,
+    oh.configure(
+        log_file=get_path_to_logfile_from_runarchivedir(path_to_results),
+        console_log_level="WARNING",
+        file_log_level="INFO",
     )
 
     apptest = SubtestFactory.make_subtest(name_of_application=app,
                                           name_of_subtest=test,
-                                          logger=a_logger,
                                           tag=testid)
 
 
@@ -127,7 +101,7 @@ def main():
     check_exit_value = os.WEXITSTATUS(check_exit_raw)
 
     message = f"The check command return status is {check_exit_value}."
-    apptest.logger.log_info(message)
+    oh.log_info(message)
 
     if currentdir != scriptsdir:
         os.chdir(currentdir)

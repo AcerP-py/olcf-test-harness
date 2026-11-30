@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 # Local imports.
+from oth.libraries.output_hub import oh
 from oth.machine_types.base_machine import BaseMachine
 from oth.libraries.rgt_test import RgtTest
 
@@ -57,7 +58,7 @@ class Linux_x86_64(BaseMachine):
             f"log_binary_execution_time.py --scriptsdir {self.apptest.get_path_to_scripts()} --uniqueid {self.apptest.get_harness_id()} --mode final"
         )
         self._rgt_test.harness_parameters.update(harness_parameters)
-        self._rgt_test.print_test_parameters(self.logger)
+        self._rgt_test.print_test_parameters()
 
     @property
     def test_config(self):
@@ -70,4 +71,4 @@ class Linux_x86_64(BaseMachine):
     #-----------------------------------------------------
 
 if __name__ == "__main__":
-    print('This is the Linux x86_64 class')
+    oh.print('This is the Linux x86_64 class')

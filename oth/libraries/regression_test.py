@@ -9,11 +9,11 @@ import time
 import random # for shuffle
 
 # Harness package imports.
-from oth.config import othctl_runtime_config
+from oth.config import get_config
 from oth.libraries import apptest
 from oth.libraries.subtest_factory import SubtestFactory
 from oth.libraries.rgt_state import RgtState
-from oth.libraries.output_hub import OutputHub
+from oth.libraries.output_hub import oh
 from oth.machine_types.machine_factory import MachineFactory
 
 class Harness:
@@ -29,7 +29,6 @@ class Harness:
 
     def __init__(self,
                  oth_input_file,
-                 log_level,
                  stdout_stderr,
                  separate_build_stdio,
                  reuse_first_build,
@@ -39,7 +38,6 @@ class Harness:
         self.__tasks = oth_input_file.get_harness_tasks()
         self.__apptests_dict = collections.OrderedDict()
         self.__app_subtests = []
-        self.__log_level = log_level
         self.__stdout_stderr = stdout_stderr
         self.__num_workers = 1
         self.__separate_build_stdio = separate_build_stdio
@@ -59,29 +57,19 @@ class Harness:
         else:
             time_str = now_str
         user_str = getpass.getuser()
-        testshot_str = othctl_runtime_config.system_log_tag
+        testshot_str = get_config().system_log_tag
         self.__launch_id = f'{testshot_str}/{user_str}@{time_str}'
         self.__launched_tests = 0
         self.__failed_tests = 0
         self.__failed_test_list = []
 
-        # Define a logger that streams to file.
-        logger_name=Harness.LOGGER_NAME
-        fh_filepath="./harness_log_files" + "." + self.__timestamp + "/" + Harness.LOGGER_NAME + "." + self.__timestamp + ".txt"
-        logger_threshold = "DEBUG"
-        # Log file always has a consistent log level. Console log level changes
-        fh_threshold_log_level = "INFO" if not self.__log_level == "DEBUG" else "DEBUG"
-        ch_threshold_log_level = self.__log_level
-        self.__myLogger = OutputHub(
-            name=logger_name,
-            log_level=logger_threshold,
-            log_file=fh_filepath,
-            console_log_level=ch_threshold_log_level,
-            file_log_level=fh_threshold_log_level,
-        )
+        # Log file of the harness, and the level of the log files of the tests.
+        # Log files always have a consistent level, whatever the console level is.
+        self.__log_file = "./harness_log_files" + "." + self.__timestamp + "/" + Harness.LOGGER_NAME + "." + self.__timestamp + ".txt"
+        self.__test_log_level = "DEBUG" if oh.file_log_level == "DEBUG" else "INFO"
 
     def __str__(self):
-        message = ( "\nPath to tests: " + othctl_runtime_config.path_to_tests  + "\n"
+        message = ( "\nPath to tests: " + get_config().path_to_tests  + "\n"
                     "Tests: " + str(self.__tests) + "\n"
                     "Tasks: " + str(self.__tasks) + "\n")
         return message
@@ -101,13 +89,17 @@ class Harness:
     def run_me(self,
                my_warning_messages=None):
 
+        with oh.log_to(self.__log_file, self.__test_log_level):
+            self.__run_me(my_warning_messages)
+
+    def __run_me(self, my_warning_messages):
         # Log the start of the harness.
         message = "Start of harness."
-        self.__myLogger.log_info(message)
+        oh.log_info(message)
 
         # Log the command line warning messages
         if my_warning_messages:
-            self.__myLogger.log_info(my_warning_messages)
+            oh.log_info(my_warning_messages)
 
         # Mark status as tasks not completed.
         self.__returnState = RgtState.ALL_TASKS_NOT_COMPLETED
@@ -122,7 +114,7 @@ class Harness:
         self.__returnState = RgtState.ALL_TASKS_COMPLETED
 
         message = "End of harness."
-        self.__myLogger.log_info(message)
+        oh.log_info(message)
         return
 
     def didAllTestsPass(self):
@@ -170,29 +162,31 @@ class Harness:
         app_subtests = []
         for (appname, tests) in self.__apptests_dict.items():
             for testname in tests:
-                logger_name = appname + "." + testname + "." + self.__timestamp
-                fh_filepath = "harness_log_files" + "." + self.__timestamp + "/" + appname + "/" + appname + "__" + testname +  ".logfile.txt"
-                logger_threshold = "DEBUG"
-                # Log file always has a consistent log level. Console log level changes
-                fh_threshold_log_level = "INFO" if not self.__log_level == "DEBUG" else "DEBUG"
-                ch_threshold_log_level = self.__log_level
-                a_logger = OutputHub(
-                    name=logger_name,
-                    log_level=logger_threshold,
-                    log_file=fh_filepath,
-                    console_log_level=ch_threshold_log_level,
-                    file_log_level=fh_threshold_log_level,
-                )
-
-                subtest = SubtestFactory.make_subtest(name_of_application=appname,
-                                                      name_of_subtest=testname,
-                                                      logger = a_logger,
-                                                      tag=self.__timestamp)
+                # the messages of creating the test also go to its log file
+                with oh.log_to(self.__test_log_file(appname, testname), self.__test_log_level):
+                    subtest = SubtestFactory.make_subtest(name_of_application=appname,
+                                                          name_of_subtest=testname,
+                                                          tag=self.__timestamp)
 
                 app_subtests.append(subtest)
         if self.__shuffle:
             random.shuffle(app_subtests)
         return app_subtests
+
+    def __test_log_file(self, appname, testname):
+        return "harness_log_files" + "." + self.__timestamp + "/" + appname + "/" + appname + "__" + testname +  ".logfile.txt"
+
+    def __do_subtest_tasks(self, subtest):
+        """Runs the tasks of one subtest, logging to the log file of the test as well."""
+        log_file = self.__test_log_file(subtest.getNameOfApplication(), subtest.getNameOfSubtest())
+        with oh.log_to(log_file, self.__test_log_level):
+            return apptest.do_application_tasks(self.__launch_id,
+                                                subtest,
+                                                self.__tasks,
+                                                self.__stdout_stderr,
+                                                self.__separate_build_stdio,
+                                                self.__reuse_first_build,
+                                                self.__reuse_build_from_id)
 
     def __run_subtests_asynchronously(self):
         future_to_appname = {}
@@ -202,14 +196,7 @@ class Harness:
             for subtest in self.__app_subtests:
                 # gracefully handle keyboard interrupts in main thread
                 try:
-                    future = executor.submit(apptest.do_application_tasks,
-                                         self.__launch_id,
-                                         subtest,
-                                         self.__tasks,
-                                         self.__stdout_stderr,
-                                         self.__separate_build_stdio,
-                                         self.__reuse_first_build,
-                                         self.__reuse_build_from_id)
+                    future = executor.submit(self.__do_subtest_tasks, subtest)
                     future_to_appname[future] = f'{subtest.getNameOfApplication()}.{subtest.getNameOfSubtest()}'
                 except KeyboardInterrupt:
                     pass
@@ -227,29 +214,27 @@ class Harness:
                         my_future_exception = my_future.exception()
                         if my_future_exception:
                             message = "Test {} exception encountered:\n{}".format(appname, my_future_exception)
-                            self.__myLogger.log_critical(message)
+                            oh.log_critical(message)
 
                         subtest_result = my_future.result()
                         if subtest_result:
                             self.__launched_tests += 1
-                            message = "Test {} is launched.\n\n".format(appname)
-                            self.__myLogger.log_error(message)
+                            oh.print("Test {} is launched.".format(appname))
+
                         else:
                             self.__failed_tests += 1
                             self.__failed_test_list.append(appname)
-                            message = "Test {} failed to launch.\n\n".format(appname)
-                            self.__myLogger.log_error(message)
+                            message = "Test {} failed to launch.".format(appname)
+                            oh.log_error(message)
                     all_finished = True
                 except KeyboardInterrupt:
                     pass
 
-            message = "All tests are launched. Yahoo!!"
-            self.__myLogger.log_info(message)
-            self.__myLogger.log_critical(f"Launched {self.__launched_tests} tests, failed to launch {self.__failed_tests} tests.")
+            oh.print(f"Launched {self.__launched_tests} tests, failed to launch {self.__failed_tests} tests.")
             if self.__failed_tests:
-                self.__myLogger.log_error("Failed tests:")
+                oh.log_error("Failed tests:")
                 for t in self.__failed_test_list:
-                    self.__myLogger.log_error(f"\t{t}")
+                    oh.log_error(f"\t{t}")
 
         return
 

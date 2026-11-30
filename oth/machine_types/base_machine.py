@@ -15,7 +15,8 @@ import sys
 from pathlib import Path
 
 # Harness imports
-from oth.config import othctl_runtime_config
+from oth.config import get_config
+from oth.libraries.output_hub import oh
 from oth.libraries.apptest import subtest
 from oth.schedulers import SchedulerJob, create_scheduler
 from oth.machine_types import linux_utilities
@@ -48,7 +49,7 @@ class BaseMachine(metaclass=ABCMeta):
 
         self.__name = name
 
-        self.__scheduler = create_scheduler(scheduler_type, logger=apptest.logger, use_jinja2=use_jinja2)
+        self.__scheduler = create_scheduler(scheduler_type, use_jinja2=use_jinja2)
         """An object of type BaseScheduler : This object is the job resource scheduler. See the
            classs SchedulerFactory for more details."""
 
@@ -78,10 +79,6 @@ class BaseMachine(metaclass=ABCMeta):
     def apptest(self):
         """ Object of type subtest : The object subtest for the application-test."""
         return self.__apptest
-
-    @property
-    def logger(self):
-        return self.__apptest.logger
 
     @property
     def machine_name(self):
@@ -155,21 +152,21 @@ class BaseMachine(metaclass=ABCMeta):
             exit_status of 0 indicates success, other wise failure. 
         """
         message = f"Submitting a batch script."
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         currentdir = os.getcwd()
         message = f"The initial directory is {currentdir}"
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         new_env = None
         exit_status = linux_utilities.submit_batch_script(self,new_env)
 
         if exit_status != 0:
             message = f"Unsuccessful batch script submission with exit status of {exit_status}."
-            self.logger.log_critical(message)
+            oh.log_critical(message)
         else:
             message = f"Successful batch script submission with exit status of {exit_status}."
-            self.logger.log_info(message)
+            oh.log_info(message)
 
         return exit_status
 
@@ -215,15 +212,15 @@ class BaseMachine(metaclass=ABCMeta):
         bool
             True if successful creation of batch file.
         """
-        self.logger.log_info("Start of making a batch script.")
+        oh.log_info("Start of making a batch script.")
 
         currentdir = os.getcwd()
         message = f"The initial directory is {currentdir}"
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         bstatus = self._make_batch_script()
 
-        self.logger.log_info("End of making a batch script.")
+        oh.log_info("End of making a batch script.")
         return bstatus
     
     def build_executable(self):
@@ -235,24 +232,24 @@ class BaseMachine(metaclass=ABCMeta):
             The exit status of the build command.
 
         """
-        self.logger.log_info("Start of buiding executable.")
+        oh.log_info("Start of buiding executable.")
 
         currentdir = os.getcwd()
-        self.logger.log_info(f"The initial directory is {currentdir}")
+        oh.log_info(f"The initial directory is {currentdir}")
 
         path_to_source = self.apptest.get_path_to_source()
         path_to_test_source = self.apptest.get_path_to_test_source()
         path_to_build_directory = self.apptest.get_path_to_workspace_build()
         path_to_runarchive_directory = self.apptest.get_path_to_runarchive()
 
-        # Use Error threshold to show these messages all the time
-        self.logger.log_error(f"Path to Source: {path_to_source}")
-        self.logger.log_error(f"Path to Build: {path_to_build_directory}")
-        self.logger.log_error(f"Path to Run_Archive: {path_to_runarchive_directory}")
+        message = (f"Path to Source: {path_to_source}\n"
+                   f"Path to Build: {path_to_build_directory}\n"
+                   f"Path to Run_Archive: {path_to_runarchive_directory}")
+        oh.print(message)
 
-        if othctl_runtime_config.reuse_build_from and \
-                Path(othctl_runtime_config.reuse_build_from).exists():
-            self.logger.log_info(f"Skipping build, re-using the build from {othctl_runtime_config.reuse_build_from}")
+        if get_config().reuse_build_from and \
+                Path(get_config().reuse_build_from).exists():
+            oh.log_info(f"Skipping build, re-using the build from {get_config().reuse_build_from}")
             return 0
 
         # Copy the source to the build directory.
@@ -261,13 +258,13 @@ class BaseMachine(metaclass=ABCMeta):
         if not copy_rc == 0:
             return copy_rc
 
-        self.logger.log_info(f"Copied source to build directory.")
+        oh.log_info("Copied source to build directory.")
 
         # We now change directories to the build directory.
         os.chdir(path_to_build_directory)
 
         message = f"Changed to  build directory {path_to_build_directory}. Commencing build ..."
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         # We run the build command.
         new_env = None
@@ -275,18 +272,18 @@ class BaseMachine(metaclass=ABCMeta):
 
         message = f"The build exit status is {exit_status}."
         if exit_status == 0:
-            self.logger.log_info(message)
+            oh.log_info(message)
         else:
-            self.logger.log_critical(message)
+            oh.log_critical(message)
 
         # We now change back to starting directory.
         os.chdir(currentdir)
 
         message = f"Changed back to Scripts directory {currentdir}."
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         message = f"End of buiding executable."
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         return exit_status
 
@@ -317,7 +314,7 @@ class BaseMachine(metaclass=ABCMeta):
         os.chdir(runarchive_dir)
 
         message = f"The current working directory is {runarchive_dir} "
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         # We now run the check command.
         new_env = None
@@ -329,7 +326,7 @@ class BaseMachine(metaclass=ABCMeta):
         os.chdir(currentdir)
 
         message = f"The current working directory is {currentdir} "
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         return check_status
 
@@ -343,13 +340,10 @@ class BaseMachine(metaclass=ABCMeta):
         report_command_str = self.test_config.get_report_command()
 
         if not report_command_str:
-            self.logger.log_info("No report command provided, skipping report step.")
+            oh.log_info("No report command provided, skipping report step.")
             return 0
 
-        message = f"Running report executable script report script {report_command_str }."
-
-        print(message)
-        self.logger.log_info(message)
+        oh.log_info(f"Running report executable script report script {report_command_str }.")
         
         exit_status = self._start_report_script(self.test_config.get_report_command())
         return exit_status
@@ -364,7 +358,7 @@ class BaseMachine(metaclass=ABCMeta):
         """
         message = f"Attempting to log to Databases."
 
-        self.logger.log_info(message)
+        oh.log_info(message)
         
         exit_status = self._log_to_db()
         return exit_status
@@ -394,9 +388,9 @@ class BaseMachine(metaclass=ABCMeta):
         path_to_test_source = self.apptest.get_path_to_test_source()
         path_to_build_directory = self.apptest.get_path_to_workspace_build()
 
-        if othctl_runtime_config.reuse_build_from and \
-                Path(othctl_runtime_config.reuse_build_from).exists():
-            self.logger.log_info("OTHCTL_REUSE_BUILD_FROM set, skipping copying Source.")
+        if get_config().reuse_build_from and \
+                Path(get_config().reuse_build_from).exists():
+            oh.log_info("OTHCTL_REUSE_BUILD_FROM set, skipping copying Source.")
             return 0
 
         shutil.copytree(src=path_to_source,
@@ -413,7 +407,7 @@ class BaseMachine(metaclass=ABCMeta):
             else:
                 proc = subprocess.run(['cp', '-rTL', os.path.realpath(path_to_test_source), path_to_build_directory])
                 if not proc.returncode == 0:
-                    self.logger.log_critical(f"Encountered an error copying a test's Source directory from {path_to_test_source} to {path_to_build_directory}")
+                    oh.log_critical(f"Encountered an error copying a test's Source directory from {path_to_test_source} to {path_to_build_directory}")
                     return proc.returncode
         return 0
 
@@ -423,19 +417,19 @@ class BaseMachine(metaclass=ABCMeta):
         status_file = self.apptest.get_path_to_job_status_file()
         with open(status_file, "w")  as file_obj:
             message = f"Writing check_exit_status {cstatus} into {status_file}"
-            self.logger.log_info(message)
+            oh.log_info(message)
             file_obj.write(str(cstatus))
         return
 
     def _start_report_script(self, reportcmd):
         """ Check if results are correct. """
         currentdir = os.getcwd()
-        print("current directory in base_machine:", currentdir)
+        oh.log_debug(f"current directory in base_machine: {currentdir}")
         runarchive_dir = self.apptest.get_path_to_runarchive()
         os.chdir(runarchive_dir)
-        print("Starting report script in base_machine:", os.getcwd())
+        oh.log_debug(f"Starting report script in base_machine: {os.getcwd()}")
         path_to_reportscript = os.path.join(self.apptest.get_path_to_scripts(), reportcmd)
-        print("Using report script:", path_to_reportscript)
+        oh.log_debug(f"Using report script: {path_to_reportscript}")
 
         args = shlex.split(path_to_reportscript)
         report_outfile = "output_report.txt"
@@ -457,4 +451,4 @@ class BaseMachine(metaclass=ABCMeta):
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 
 if __name__ == "__main__":
-    print("This is the BaseMachine class!")
+    oh.print("This is the BaseMachine class!")

@@ -5,7 +5,6 @@
 """
 
 # Python package imports
-import subprocess
 import shlex
 import time
 from datetime import datetime
@@ -17,7 +16,8 @@ from types import *
 from pathlib import Path
 
 # NCCS Test Harness Package Imports
-from oth.config import othctl_runtime_config
+from oth.config import get_config
+from oth.libraries.output_hub import oh
 from oth.libraries.harness_internal_config import harness_modes
 from oth.libraries.base_apptest import base_apptest
 from oth.libraries.base_apptest import BaseApptestError
@@ -42,7 +42,6 @@ class subtest(base_apptest, apptest_layout):
                  name_of_application=None,
                  name_of_subtest=None,
                  number_of_iterations=-1,
-                 logger=None,
                  tag=None,
                  db_logger=None):
 
@@ -55,21 +54,19 @@ class subtest(base_apptest, apptest_layout):
         base_apptest.__init__(self,
                               name_of_application,
                               name_of_subtest,
-                              othctl_runtime_config.path_to_tests,
+                              get_config().path_to_tests,
                               tag)
 
         apptest_layout.__init__(self,
-                                othctl_runtime_config.path_to_tests,
+                                get_config().path_to_tests,
                                 name_of_application,
                                 name_of_subtest,
-                                logger=logger,
                                 harness_id=tag)
 
         self.__number_of_iterations = -1
-        self.__myLogger = logger
 
         if db_logger == None:
-            self.__db_logger = OthDatabaseLogger(logger=logger)
+            self.__db_logger = OthDatabaseLogger()
         else:
             self.__db_logger = db_logger
 
@@ -78,11 +75,6 @@ class subtest(base_apptest, apptest_layout):
     # Public methods.                                                 @
     #                                                                 @
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-
-    @property
-    def logger(self):
-        """logger: Returns the logger of the subtest class. """
-        return self.__myLogger
 
     def doTasks(self,
                 launchid=None,
@@ -105,7 +97,7 @@ class subtest(base_apptest, apptest_layout):
         message = "In {app1}  {test1} doing {task1}".format(app1=self.getNameOfApplication(),
                                                                 test1=self.getNameOfSubtest(),
                                                                 task1=tasks)
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         for harness_task in tasks:
             if harness_task == harness_modes.checkout:
@@ -119,12 +111,12 @@ class subtest(base_apptest, apptest_layout):
 
                 my_repository = create_repository(repository_type, name_of_application)
 
-                self.logger.log_info("Start of cloning repository")
+                oh.log_info("Start of cloning repository")
                 destination = Path(self.getLocalPathToTests())
 
-                exit_code = my_repository.clone(destination, self.__myLogger)
+                exit_code = my_repository.clone(destination)
 
-                self.logger.log_info("End of cloning repository")
+                oh.log_info("End of cloning repository")
 
                 if test_checkout_lock:
                     test_checkout_lock.release()
@@ -134,18 +126,18 @@ class subtest(base_apptest, apptest_layout):
 
             else:
                 if not self.check_paths():
-                    self.logger.log_error(f"Aborting task {harness_task}. Could not find all required paths.")
+                    oh.log_error(f"Aborting task {harness_task}. Could not find all required paths.")
                     message = "Could not find all required paths on the file system for application {app1}, test {test1}.".format(app1=self.getNameOfApplication(),
                                                                                                                                 test1=self.getNameOfSubtest())
                     return 1
                 if harness_task == harness_modes.starttest:
                     message = "Start of starting test."
-                    self.logger.log_info(message)
+                    oh.log_info(message)
 
                     exit_code = self._start_test(launchid, stdout_stderr, separate_build_stdio=separate_build_stdio, reuse_first_build=reuse_first_build, reuse_build_from_id=reuse_build_from_id)
 
                     message = "End of starting test"
-                    self.logger.log_info(message)
+                    oh.log_info(message)
 
                     if exit_code:
                         return 1
@@ -170,8 +162,7 @@ class subtest(base_apptest, apptest_layout):
     #
     def display_status(self):
         failed_jobs = []
-        log_message = "Testing status of: " + self.getNameOfApplication() + self.getNameOfSubtest()
-        print(log_message)
+        oh.print("Testing status of: " + self.getNameOfApplication() + self.getNameOfSubtest())
 
         #Parse the status file.
         path_to_status_file = self.get_path_to_status_file()
@@ -218,16 +209,14 @@ class subtest(base_apptest, apptest_layout):
         starttimewords = starttimestring.split("_")
         startdate = datetime(int(starttimewords[0]),int(starttimewords[1]),int(starttimewords[2]),
                                       int(starttimewords[3]),int(starttimewords[4]))
-        log_message = "The startdate is " + startdate.ctime()
-        print(log_message)
+        oh.print("The startdate is " + startdate.ctime())
 
         endtimestring = taskwords[1]
         endtimestring = endtimestring.strip()
         endtimewords = endtimestring.split("_")
         enddate = datetime(int(endtimewords[0]),int(endtimewords[1]),int(endtimewords[2]),
                                       int(endtimewords[3]),int(endtimewords[4]))
-        log_message = "The enddate is " + enddate.ctime()
-        print(log_message)
+        oh.print("The enddate is " + enddate.ctime())
 
         #Parse the status file.
         path_to_status_file = self.get_path_to_status_file()
@@ -301,7 +290,7 @@ class subtest(base_apptest, apptest_layout):
         message  = 'Waiting for all {} : {} tests to complete the testing cycle.\n'.format(self.getNameOfApplication(),self.getNameOfSubtest())
         message += 'The maximum wait time is {}.\n'.format(str(timeout_secs))
         message += 'The time between checks is {}.\n'.format(str(time_between_checks))
-        self.logger.log_info(message)
+        oh.log_info(message)
 
         # Instantiate the machine for this computer.
         mymachine = MachineFactory.create_machine(harness_config, self)
@@ -312,7 +301,7 @@ class subtest(base_apptest, apptest_layout):
             time.sleep(time_between_checks)
             elapsed_time = datetime.now() - start_time
             message = 'Checking for subtest cycle completion at {} seconds.\n'.format(str(elapsed_time))
-            self.logger.log_info(message)
+            oh.log_info(message)
 
             if mymachine.isTestCycleComplete(self):
                continue_checking = False
@@ -322,7 +311,7 @@ class subtest(base_apptest, apptest_layout):
             if elapsed_time.total_seconds() > timeout_secs:
                 continue_checking = False
                 message_elapsed_time = 'After {} seconds the testing cycle has exceeded the maximum wait time.\n'.format(str(elapsed_time))
-                self.logger.log_warning(message_elapsed_time)
+                oh.log_warning(message_elapsed_time)
 
         return
 
@@ -365,57 +354,44 @@ class subtest(base_apptest, apptest_layout):
         if os.path.lexists(pathtokillfile):
             os.remove(pathtokillfile)
 
-        # This will automatically build & submit
-        starttestcomand = f"test_harness_driver.py -r -l {launchid} --loglevel {self.logger.console_log_level}"
-        if separate_build_stdio:
-            starttestcomand += "--separate-build-stdio"
- 
         # if reusing first build & OTHCTL_REUSE_BUILD_FROM not already set, set it
         if reuse_first_build:
-            if not othctl_runtime_config.reuse_build_from:
-                # Set a dummy value so that test_harness_driver.py knows to update the value
-                os.environ['OTHCTL_REUSE_BUILD_FROM'] = "SETME"
-                othctl_runtime_config.reuse_build_from = "SETME"
+            if not get_config().reuse_build_from:
+                # Set a dummy value so that the test driver knows to update the value
+                get_config().set_config_override("reuse_build_from", "SETME")
+                # LEGACY: the submitted job reads this from the environment.
+                os.environ["OTHCTL_REUSE_BUILD_FROM"] = "SETME"
 
         # if reusing first build & OTHCTL_REUSE_BUILD_FROM not already set, set it
         if reuse_build_from_id:
             # Check if test_id exists in Run_Archive
             target_build_runarchive_path = os.path.join(self.get_path_to_test(), self.test_run_archive_dirname, reuse_build_from_id)
             if not Path(target_build_runarchive_path).exists():
-                self.logger.log_critical(f"Could not find test_id {reuse_build_from_id} in {target_build_runarchive_path}.")
+                oh.log_critical(f"Could not find test_id {reuse_build_from_id} in {target_build_runarchive_path}.")
                 return 1
             # Check if build_directory from test_id still exists
             target_builddir_path = os.path.realpath(os.path.join(target_build_runarchive_path, self.test_build_dirname))
             if not Path(target_builddir_path).exists():
-                self.logger.log_critical(f"Could not find build_directory from test_id {reuse_build_from_id} in {target_builddir_path}.")
+                oh.log_critical(f"Could not find build_directory from test_id {reuse_build_from_id} in {target_builddir_path}.")
                 return 1
             # if all checks pass, we're good to set it
-            os.environ['OTHCTL_REUSE_BUILD_FROM'] = target_builddir_path
-            othctl_runtime_config.reuse_build_from = target_builddir_path
-            self.logger.log_info(f"Re-using build from test_id {reuse_build_from_id}, found in {target_builddir_path}.")
+            get_config().set_config_override("reuse_build_from", target_builddir_path)
+            # LEGACY: see the note above; the submitted job reads this from the environment.
+            os.environ["OTHCTL_REUSE_BUILD_FROM"] = target_builddir_path
+            oh.log_info(f"Re-using build from test_id {reuse_build_from_id}, found in {target_builddir_path}.")
 
-        pathtoscripts = self.get_path_to_scripts()
+        # Imported here because the test driver itself creates subtests
+        from oth.libraries.test_driver import run_test
 
-        if stdout_stderr == "logfile":
-            result = subprocess.run(starttestcomand, cwd=pathtoscripts, capture_output=True, shell=True, text=True)
-            stdout = result.stdout
-            stderr = restlt.stderr
-            exit_status = result.returncode
-        elif stdout_stderr == "screen":
-            result = subprocess.run(starttestcomand, cwd=pathtoscripts, shell=True)
-            stdout = " Standard output piped to screen"
-            stderr = " Standard error piped to screen"
-            exit_status = result.returncode
+        # This will automatically build & submit
+        exit_status = run_test(self.getNameOfApplication(),
+                               self.getNameOfSubtest(),
+                               launch_id=launchid,
+                               separate_build_stdio=separate_build_stdio)
         if exit_status > 0:
-            message = ( "The command '{cmd}' has exited with a failure.\n"
-                        "The exit return value is {value}.\n").format(cmd=starttestcomand,value=exit_status)
-            self.logger.log_critical(message)
+            oh.log_critical(f"Starting the test has failed with exit value {exit_status}.")
             return 1
-        else:
-            message =  "'{cmd}' has executed sucessfully.\n".format(cmd=starttestcomand)
-            message += "stdout of command : {}\n".format(stdout)
-            message += "stderr of command : {}\n".format(stderr)
-            self.logger.log_info(message)
+        oh.log_info("The test has been started sucessfully.")
 
     def _stop_test(self):
         pathtokillfile = self.get_path_to_kill_file()
@@ -423,19 +399,19 @@ class subtest(base_apptest, apptest_layout):
             kill_file.write("")
 
         message =  "The kill file '{filename}' has been created.\n".format(filename=pathtokillfile)
-        self.logger.log_info(message)
+        oh.log_info(message)
 
     def _run_db_extensions(self):
         """
         Enables the harness database logging extensions for Metrics and Node Health
         """
         currentdir = os.getcwd()
-        self.logger.log_debug(f"Current directory in apptest: {currentdir}")
+        oh.log_debug(f"Current directory in apptest: {currentdir}")
         runarchive_dir = self.get_path_to_runarchive()
         os.chdir(runarchive_dir)
-        self.logger.log_info(f"Starting the harness database extensions in apptest: {os.getcwd()}")
+        oh.log_info(f"Starting the harness database extensions in apptest: {os.getcwd()}")
 
-        machine_name = othctl_runtime_config.machine_name
+        machine_name = get_config().machine_name
 
         # this chunk of code to grab a job id taken from status_file.py
         job_id = StatusFile.NO_VALUE
@@ -449,7 +425,7 @@ class subtest(base_apptest, apptest_layout):
         test_info = {
             'app': self.getNameOfApplication(),
             'test': self.getNameOfSubtest(),
-            'runtag': othctl_runtime_config.system_log_tag,
+            'runtag': get_config().system_log_tag,
             'machine': machine_name,
             'test_id': self.get_harness_id(),
             'event_time': self._get_event_time(event=StatusFile.EVENT_CHECK_START),
@@ -462,33 +438,33 @@ class subtest(base_apptest, apptest_layout):
         metrics = self._get_metrics()
 
         if len(metrics) == 0:
-            self.logger.log_info(f"No metrics found to log to influxDB")
+            oh.log_info("No metrics found to log to influxDB")
         else:
             metrics[f'{test_info["app"]}-{test_info["test"]}-build_time'] = str(self._get_build_time())
             metrics[f'{test_info["app"]}-{test_info["test"]}-execution_time'] = str(self._get_execution_time())
             if float(metrics[f'{test_info["app"]}-{test_info["test"]}-build_time']) < 0:
-                self.logger.log_error(f"Invalid build time for jobID {test_info['test_id']}.")
+                oh.log_error(f"Invalid build time for jobID {test_info['test_id']}.")
                 do_log_metric = False
             elif float(metrics[f'{test_info["app"]}-{test_info["test"]}-execution_time']) < 0:
-                self.logger.log_error(f"Invalid execution time for jobID {test_info['test_id']}.")
+                oh.log_error(f"Invalid execution time for jobID {test_info['test_id']}.")
                 do_log_metric = False
             elif self.__db_logger.log_metrics(test_info, metrics):
                 success_log += 1
-                self.logger.log_debug(f"Successfully logged {len(metrics)} metrics to all databases.")
+                oh.log_debug(f"Successfully logged {len(metrics)} metrics to all databases.")
             else:
                 failed_log += 1
-                self.logger.log_warning(f"Logging metrics failed to log to at least one database.")
+                oh.log_warning("Logging metrics failed to log to at least one database.")
     
         # add node-based health checking
         node_healths = self._get_node_health()
-        self.logger.log_debug(f"Found {len(node_healths)} nodes reported for node health")
+        oh.log_debug(f"Found {len(node_healths)} nodes reported for node health")
         if len(node_healths) > 0:
             if not self.__db_logger.log_node_health(test_info, node_healths):
                 failed_log += 1
-                self.logger.log_warning(f"Logging node_health failed to log to at least one database.")
+                oh.log_warning("Logging node_health failed to log to at least one database.")
             else:
                 success_log += 1
-                self.logger.log_debug(f"Successfully logged {len(node_healths)} node health results to all databases.")
+                oh.log_debug(f"Successfully logged {len(node_healths)} node health results to all databases.")
 
         os.chdir(currentdir)
         return failed_log == 0
@@ -509,7 +485,7 @@ class subtest(base_apptest, apptest_layout):
         check_status_file += f"{StatusFile.EVENT_DICT[event][0]}"
 
         if not Path(f"{check_status_file}").exists():
-            self.logger.log_warning(f"Couldn't find required file for post-run time logging: {check_status_file}")
+            oh.log_warning(f"Couldn't find required file for post-run time logging: {check_status_file}")
             return -1
         with open(f"{check_status_file}", 'r') as check_fstr:
             line = next(check_fstr)
@@ -527,7 +503,7 @@ class subtest(base_apptest, apptest_layout):
         status_file += f"{StatusFile.EVENT_DICT[event][0]}"
 
         if not Path(f"{status_file}").exists():
-            self.logger.log_warning(f"Couldn't find required file event time fetching: {status_file}")
+            oh.log_warning(f"Couldn't find required file event time fetching: {status_file}")
             return -1
         with open(f"{status_file}", 'r') as fstr:
             line = next(fstr)
@@ -541,7 +517,7 @@ class subtest(base_apptest, apptest_layout):
         for targ in [ f"{status_dir}/{start_event_file}", \
                         f"{status_dir}/{end_event_file}" ]:
             if not Path(f"{targ}").exists():
-                self.logger.log_warning(f"Couldn't find required file for time logging: {targ}")
+                oh.log_warning(f"Couldn't find required file for time logging: {targ}")
                 return -1
         start_timestamp = ''
         end_timestamp = ''
@@ -552,7 +528,7 @@ class subtest(base_apptest, apptest_layout):
             line = next(end_fstr)
             end_timestamp = line.split()[0]
         if len(start_timestamp) <= 1 or len(end_timestamp) <= 1:
-            self.logger.log_error(f"Invalid start or end timestamp: {start_timestamp}, {end_timestamp}")
+            oh.log_error(f"Invalid start or end timestamp: {start_timestamp}, {end_timestamp}")
             return -1
         #start_ts_dt = datetime.fromisoformat(start_timestamp)
         #end_ts_dt = datetime.fromisoformat(end_timestamp)
@@ -567,7 +543,7 @@ class subtest(base_apptest, apptest_layout):
         app_name = self.getNameOfApplication()
         test_name = self.getNameOfSubtest()
         if not Path('metrics.txt').is_file():
-            self.logger.log_warning(f"File metrics.txt not found")
+            oh.log_warning("File metrics.txt not found")
             return metrics
         with open('metrics.txt', 'r') as metric_f:
             # Each line is in format "metric = value" (space around '=' optional)
@@ -580,17 +556,17 @@ class subtest(base_apptest, apptest_layout):
                         # Replace spaces with underscores, and strip whitespace before/after
                         line_splt[0] = line_splt[0].strip().replace(' ', '_')
                         if len(line_splt[0]) == 0:
-                            self.logger.log_warning(f"Skipping line with no metric name: {line.strip()}")
+                            oh.log_warning(f"Skipping line with no metric name: {line.strip()}")
                             continue
                         metric_name = f"{app_name}-{test_name}-{line_splt[0]}"
                         # if it's not numeric, replace spaces with underscores and wrap in quotes
                         line_splt[1] = line_splt[1].strip()
                         if len(line_splt[1]) == 0:
-                            self.logger.log_warning(f"Skipping metric with no value: {line_splt[0]}")
+                            oh.log_warning(f"Skipping metric with no value: {line_splt[0]}")
                             continue
                         metrics[metric_name] = str(line_splt[1])
                     else:
-                        self.logger.log_error(f"Found a line in metrics.txt with 0 or >1 equals signs:\n{line.strip()}")
+                        oh.log_error(f"Found a line in metrics.txt with 0 or >1 equals signs:\n{line.strip()}")
         return metrics
 
     def _get_node_health(self):
@@ -601,9 +577,9 @@ class subtest(base_apptest, apptest_layout):
         test_name = self.getNameOfSubtest()
 
         if not Path('nodecheck.txt').is_file():
-            self.logger.log_info(f"File nodecheck.txt not found.")
+            oh.log_info("File nodecheck.txt not found.")
             return node_healths
-        self.logger.log_debug("Processing file nodecheck.txt.")
+        oh.log_debug("Processing file nodecheck.txt.")
         # Add additional desired statuses here and in the below for-loop
         status_decoder = {
             'FAILED': ['FAILED', 'FAIL', 'BAD'],
@@ -618,11 +594,11 @@ class subtest(base_apptest, apptest_layout):
                 if not line[0] == '#':
                     line_splt = line.strip().split()
                     if not len(line_splt) >= 2:
-                        self.logger.log_error(f"Invalid line in nodecheck.txt: {line}. Skipping.")
+                        oh.log_error(f"Invalid line in nodecheck.txt: {line}. Skipping.")
                         continue
                     node_name = line_splt[0]
                     if node_name in node_name_list:
-                        self.logger.log_error(f"Found node name already present in the node_health results: {node_name}. Overwriting.")
+                        oh.log_error(f"Found node name already present in the node_health results: {node_name}. Overwriting.")
                     else:
                         node_name_list.append(node_name)
                     node_healths[node_name] = {}
@@ -632,7 +608,7 @@ class subtest(base_apptest, apptest_layout):
                             node_healths[node_name]['status'] = status_string
                             break
                     if not 'status' in node_healths[node_name]:
-                        self.logger.log_error(f"Could not identify the status given the status string {line_splt[1]}. Skipping {node_name}.")
+                        oh.log_error(f"Could not identify the status given the status string {line_splt[1]}. Skipping {node_name}.")
                         node_healths.pop(node_name)
                     node_healths[node_name]['message'] = ''
                     if len(line_splt) >= 3:
@@ -665,8 +641,7 @@ def do_application_tasks(launch_id,
                          separate_build_stdio=False,
                          reuse_first_build=False,
                          reuse_build_from_id=None):
-    # this is the only print statement above INFO that identifies the app/test name
-    app_test.logger.log_error(f"Starting tasks for {app_test.getNameOfApplication()}.{app_test.getNameOfSubtest()}: {tasks}")
+    oh.print(f"Starting tasks for {app_test.getNameOfApplication()}.{app_test.getNameOfSubtest()}: {tasks}")
 
     # Non-zero exit status is failure
     if app_test.doTasks(launchid=launch_id,

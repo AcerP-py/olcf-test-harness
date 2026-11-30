@@ -57,11 +57,6 @@ class base_apptest(object):
     def getNameOfSubtest(self):
         return self.__testName
 
-    @property
-    @abc.abstractmethod
-    def logger(self):
-        return
-
     @abc.abstractmethod
     def doTasks(self,myTasks,myTestCheckoutLock):
         return

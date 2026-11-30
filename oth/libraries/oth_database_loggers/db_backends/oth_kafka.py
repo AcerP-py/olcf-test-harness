@@ -12,7 +12,8 @@ from pathlib import Path
 from confluent_kafka import KafkaException, Producer
 from confluent_kafka.admin import AdminClient
 
-from oth.config import othctl_runtime_config
+from oth.config import get_config
+from oth.libraries.output_hub import oh
 
 from .base_db import BaseDBLogger
 
@@ -23,7 +24,7 @@ class KafkaLogger(BaseDBLogger):
     """
 
     # Columns to include in events, metrics, and node health records
-    KAFKA_COMMON_TEST_FIELDS = [  # noqa: RUF012
+    KAFKA_COMMON_TEST_FIELDS = [
         "test_id",
         "app",
         "test",
@@ -71,16 +72,12 @@ class KafkaLogger(BaseDBLogger):
         db_uri="",
         ssl_ca_loc="",
         ssl_cert_loc="",
-        logger=None,
         check_health=True,
     ):
 
         # Initialize parent so that config vars are accessible
         super().__init__()
 
-        # This function can't be reached except through the parent
-        # oth_database_logger, which checks if the logger is not None
-        self.__logger = logger
         self.uri = uri
         self.url = uri
         self.username = username
@@ -142,25 +139,25 @@ class KafkaLogger(BaseDBLogger):
         """
         Posts the event to Kafka.
         """
-        if not "events" in self.topics:
-            self.__logger.log_warning(
+        if "events" not in self.topics:
+            oh.log_warning(
                 f"The events topic is not initialized in Kafka logger {self.uri}. Skipping event logging."
             )
             return False
 
-        self.__logger.log_debug(
+        oh.log_debug(
             f"Posting event {event_dict['event_name']} for test id: {event_dict['test_id']} to Kafka"
         )
 
-        if not "output_txt" in event_dict:
+        if "output_txt" not in event_dict:
             # Add handling for pasting outputs to influxdb
             if event_dict["event_name"] == "build_end":
                 file_name = os.path.join(
                     event_dict["build_directory"], "output_build.txt"
                 )
-                self.__logger.log_debug(f"Using {file_name} for build output for Kafka")
+                oh.log_debug(f"Using {file_name} for build output for Kafka")
                 if Path(file_name).exists():
-                    with open(file_name, "r") as f:
+                    with open(file_name) as f:
                         output = f.read()
                         # Truncate to 1 KB
                         event_dict["output_txt"] = output[-1024:].replace('"', '\\"')
@@ -168,11 +165,9 @@ class KafkaLogger(BaseDBLogger):
                     event_dict["output_txt"] = f"Output file not found in {file_name}"
             elif event_dict["event_name"] == "submit_end":
                 file_name = os.path.join(event_dict["run_archive"], "submit.err")
-                self.__logger.log_debug(
-                    f"Using {file_name} for submit errors for Kafka"
-                )
+                oh.log_debug(f"Using {file_name} for submit errors for Kafka")
                 if Path(file_name).exists():
-                    with open(file_name, "r") as f:
+                    with open(file_name) as f:
                         output = f.read()
                         # Truncate to 1 KB
                         event_dict["output_txt"] = output[-1024:].replace('"', '\\"')
@@ -183,12 +178,10 @@ class KafkaLogger(BaseDBLogger):
                 for file_name in glob.glob(
                     event_dict["run_archive"] + "/*.o" + event_dict["job_id"]
                 ):
-                    self.__logger.log_debug(
-                        f"Using {file_name} for job output for Kafka"
-                    )
+                    oh.log_debug(f"Using {file_name} for job output for Kafka")
                     if Path(file_name).exists() and not found_job_file:
                         found_job_file = True
-                        with open(file_name, "r") as f:
+                        with open(file_name) as f:
                             output = f.read()
                             # Truncate to 1 KB
                             event_dict["output_txt"] = output[-1024:].replace(
@@ -198,9 +191,9 @@ class KafkaLogger(BaseDBLogger):
                     event_dict["output_txt"] = "No binary execute output files found."
             elif event_dict["event_name"] == "check_end":
                 file_name = os.path.join(event_dict["run_archive"], "output_check.txt")
-                self.__logger.log_debug(f"Using {file_name} for check output for Kafka")
+                oh.log_debug(f"Using {file_name} for check output for Kafka")
                 if Path(file_name).exists():
-                    with open(file_name, "r") as f:
+                    with open(file_name) as f:
                         output = f.read()
                         # Truncate to 1 KB
                         event_dict["output_txt"] = output[-1024:].replace('"', '\\"')
@@ -225,13 +218,13 @@ class KafkaLogger(BaseDBLogger):
         """
         Posts metrics to Kafka.
         """
-        if not "metrics" in self.topics:
-            self.__logger.log_warning(
+        if "metrics" not in self.topics:
+            oh.log_warning(
                 f"The metrics topic is not initialized in Kafka logger {self.uri}. Skipping metrics logging."
             )
             return False
 
-        self.__logger.log_debug(
+        oh.log_debug(
             f"Posting metrics from test id: {test_info_dict['test_id']} to Kafka"
         )
 
@@ -261,18 +254,18 @@ class KafkaLogger(BaseDBLogger):
         """
         Send node health data to Kafka
         """
-        if not "node_health" in self.topics:
-            self.__logger.log_warning(
+        if "node_health" not in self.topics:
+            oh.log_warning(
                 f"The node_health topic is not initialized in Kafka logger {self.uri}. Skipping node_health logging."
             )
             return False
 
-        self.__logger.log_debug(
+        oh.log_debug(
             f"Posting node health data from test id: {test_info_dict['test_id']} to Kafka"
         )
 
         # Required environment variable: OTHCTL_NODE_LOCATION_FILE
-        if not othctl_runtime_config.node_metadata_file:
+        if not get_config().node_metadata_file:
             raise ValueError(
                 "OTHCTL_NODE_LOCATION_FILE required to enable node health logging"
             )
@@ -283,19 +276,19 @@ class KafkaLogger(BaseDBLogger):
         # find and read node location file -- json file
         use_node_location_file = True
 
-        if othctl_runtime_config.node_metadata_file.lower() == "none":
+        if str(get_config().node_metadata_file).lower() == "none":
             use_node_location_file = False
         else:
             # else, we assume it is a path and we look for it
-            if not Path(othctl_runtime_config.node_metadata_file).exists():
+            if not Path(str(get_config().node_metadata_file)).exists():
                 raise ValueError(
-                    f"An OTHCTL_NODE_LOCATION_FILE does not exist at {othctl_runtime_config.node_metadata_file}"
+                    f"An OTHCTL_NODE_LOCATION_FILE does not exist at {get_config().node_metadata_file}"
                 )
 
         node_locations = {}
         # Check if it's a file in valid JSON format -- if it fails, then the oth_db_logger class will catch it
         if use_node_location_file:
-            with open(othctl_runtime_config.node_metadata_file, "r") as f:
+            with open(str(get_config().node_metadata_file)) as f:
                 # if this generates an exception, it will be caught by parent class
                 node_locations = json.loads(f.read())
 
@@ -303,7 +296,7 @@ class KafkaLogger(BaseDBLogger):
         for node_name, node_status in node_health_dict.items():
             # Node health & test info
             # Version 3.9 has the nice and clean pipe operator to merge 2 dictionaries
-            if sys.version_info[0] >= 3 and sys.version_info[1] >= 9:  # noqa: YTT203
+            if sys.version_info[0] >= 3 and sys.version_info[1] >= 9:
                 query_dict = node_status | {
                     k: test_info_dict[k] for k in self.KAFKA_COMMON_TEST_FIELDS
                 }
@@ -319,15 +312,15 @@ class KafkaLogger(BaseDBLogger):
             # Now add location info
             if node_name in node_locations:
                 for loc_id in required_location_identifiers:
-                    if not loc_id in node_locations[node_name]:
-                        self.__logger.log_error(
+                    if loc_id not in node_locations[node_name]:
+                        oh.log_error(
                             f"Required location identifier {loc_id} not found for node {node_name}. Aborting node health logging."
                         )
                     else:
                         query_dict[loc_id] = node_locations[node_name][loc_id]
             elif use_node_location_file:
                 # If we were supposed to use a node location file, but couldn't find info for this node
-                self.__logger.log_error(
+                oh.log_error(
                     f"Could not find node location information for {node_name}. Aborting node health logging."
                 )
                 return False
@@ -343,7 +336,7 @@ class KafkaLogger(BaseDBLogger):
             if not ret:
                 # then flush the producer & exit
                 self.producer.flush()
-                self.__logger.log_error(
+                oh.log_error(
                     "Kafka message failed to send. Aborting node health logging."
                 )
                 return False
@@ -358,7 +351,7 @@ class KafkaLogger(BaseDBLogger):
         Posts external metrics to Kafka.
         """
 
-        self.__logger.log_debug("Posting external metrics to Kafka")
+        oh.log_debug("Posting external metrics to Kafka")
 
         # Add time to the query dictionary
         query_dict = {**tags, **values}
@@ -373,7 +366,7 @@ class KafkaLogger(BaseDBLogger):
         """
         Check if each of the provided topics exists in the Kafka instance
         """
-        self.__logger.log_debug(
+        oh.log_debug(
             f"Checking for the following topics for Kafka health check and topic verification: {','.join(self.topics.values())} at {self.uri}"
         )
 
@@ -387,7 +380,7 @@ class KafkaLogger(BaseDBLogger):
                     return f"Couldn't find topic {self.topics[t]} in Kafka instance. Error: {response.topics[self.topics[t]].error}"
         except KafkaException as e:
             err_msg = f"A Kafka Exception occured while checking if the server is alive: {e!s}"
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             err_msg = (
                 f"An Exception occured while checking if the server is alive: {e!s}"
             )
@@ -405,7 +398,7 @@ class KafkaLogger(BaseDBLogger):
         if self.db_type.upper() == "DRUID":
             return self._query_druid(query)
         else:
-            self.__logger.log_critical(
+            oh.log_critical(
                 "The Kafka db_logger backend does not support the query() method for any database backend except Druid yet. Support is enabled for Druid via the OTHCTL_KAFKA_DB_TYPE=Druid and OTHCTL_KAFKA_DB_URI fields."
             )
             return []
@@ -430,7 +423,7 @@ class KafkaLogger(BaseDBLogger):
         # The only Kafka variable that isn't parsed by the parent database handler is dryrun
         # All other fields are allowed to be semicolon-separated (for multiple instances),
         # so they must be parsed outside of here
-        if othctl_runtime_config.kafka_disable == "1":
+        if get_config().kafka_disable == "1":
             self.dryrun = True
 
         # Even though we don't set self.topics here, we can still check that it's non-empty
@@ -448,16 +441,16 @@ class KafkaLogger(BaseDBLogger):
         """
 
         if self.dryrun:
-            self.__logger.log_info(f"Kafka dry-run is set. Message: {payload}")
+            oh.log_info(f"Kafka dry-run is set. Message: {payload}")
             return True
 
         # validate the payload dict to make sure certain fields exist:
-        if not "timestamp" in payload:
+        if "timestamp" not in payload:
             raise ValueError(
                 f"Payload dictionary does not contain a 'timestamp' field when sending to Kafka topic {topic}: {payload}"
             )
 
-        self.__logger.log_debug(f"Sending message to Kafka topic {topic}: {payload}")
+        oh.log_debug(f"Sending message to Kafka topic {topic}: {payload}")
 
         self.producer.produce(topic, value=json.dumps(payload))
 
@@ -484,7 +477,7 @@ class KafkaLogger(BaseDBLogger):
 
         query_data = {"query": query}
 
-        self.__logger.log_info(f"Querying Druid database with query: {query}.")
+        oh.log_info(f"Querying Druid database with query: {query}.")
 
         response = requests.post(
             f"{self.db_uri}/druid/v2/sql",
@@ -495,11 +488,11 @@ class KafkaLogger(BaseDBLogger):
 
         try:
             response.raise_for_status()
-            self.__logger.log_debug(f"Query completed successfully: {query}")
-            self.__logger.log_debug(f"Query response: {response.json()}")
+            oh.log_debug(f"Query completed successfully: {query}")
+            oh.log_debug(f"Query response: {response.json()}")
             return response.json()
         except requests.exceptions.RequestException as e:
-            self.__logger.log_error(f"Druid Query failed: {e!s}.")
+            oh.log_error(f"Druid Query failed: {e!s}.")
             # continue raising this error to propagate the failure
             raise
 

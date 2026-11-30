@@ -2,7 +2,8 @@
 import os
 import sys
 
-from oth.config import othctl_runtime_config
+from oth.config import get_config
+from oth.libraries.output_hub import oh
 
 # Local package imports
 from .linux_x86_64 import Linux_x86_64
@@ -16,13 +17,12 @@ class MachineFactory:
     def create_machine(app_subtest,
                        separate_build_stdio=False):
 
-        # Uses the app_subtest's logger to print errors
-        oth_machine_name = othctl_runtime_config.machine_name
-        oth_machine_type = othctl_runtime_config.machine_type
-        oth_scheduler = othctl_runtime_config.scheduler_type
+        oth_machine_name = get_config().machine_name
+        oth_machine_type = get_config().machine_type
+        oth_scheduler = get_config().scheduler_type
 
         message = f'Creating machine {oth_machine_name}: Type = {oth_machine_type} ; Scheduler = {oth_scheduler}'
-        app_subtest.logger.log_info(message)
+        oh.log_info(message)
 
         tmp_machine = None
         if oth_machine_type == "linux_x86_64":

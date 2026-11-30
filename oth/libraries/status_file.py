@@ -19,9 +19,10 @@ import abc
 import subprocess
 from pathlib import Path
 
-from oth.config import othctl_runtime_config
+from oth.config import get_config
 from oth.libraries.layout_of_apps_directory import apptest_layout
 from oth.libraries.oth_database_loggers.oth_database_logger import OthDatabaseLogger
+from oth.libraries.output_hub import oh
 
 class StatusFile:
     """Perform operations pertaining to logging the status of jobs."""
@@ -259,7 +260,7 @@ class StatusFile:
     # Special methods #
     ###################
 
-    def __init__(self,logger,path_to_status_file,test_id=None):
+    def __init__(self,path_to_status_file,test_id=None):
         """Constructor.
 
         Parameters
@@ -268,9 +269,8 @@ class StatusFile:
             The fully qualified path to the subtest status file.
 
         """
-        self.__logger = logger
         self.__test_id = test_id
-        self.__db_logger = OthDatabaseLogger(logger=logger)
+        self.__db_logger = OthDatabaseLogger()
 
         # The first task is set the path to status file.
         self.__status_file_path = path_to_status_file
@@ -337,7 +337,7 @@ class StatusFile:
             event_type = StatusFile.EVENT_DICT[event_id][1]
             event_subtype = StatusFile.EVENT_DICT[event_id][2]
         else:
-            self.__logger.log_warning('Warning: event not recognized. ' + event_id)
+            oh.log_warning('Event not recognized. ' + event_id)
             event_filename = 'Event__UNKNOWN_EVENT_ENCOUNTERED_'
             event_type = ''
             event_subtype = ''
@@ -468,7 +468,7 @@ class StatusFile:
         """
         if event_time == None:
             event_time = datetime.datetime.now()
-        self.__logger.log_info(f"Starting __log_event with event {event_id} at {event_time.isoformat()}")
+        oh.log_info(f"Starting __log_event with event {event_id} at {event_time.isoformat()}")
 
         # THE FOLLOWING LINE IS THE OFFICIAL TIMESTAMP FOR THE EVENT.
         # The timestamp can be overridden by event_time=<datetime>
@@ -496,7 +496,7 @@ class StatusFile:
         file_path = os.path.join(dir_head, apptest_layout.test_status_dirname, str(self.__test_id),
                                  event_filename)
         if Path(file_path).exists():
-            self.__logger.log_warning('Warning: event log file already exists. ' + file_path)
+            oh.log_warning('Event log file already exists. ' + file_path)
 
         file_path_partial = os.path.join(dir_head, apptest_layout.test_status_dirname,
                                          str(self.__test_id),
@@ -672,7 +672,7 @@ def get_status_info(test_id, event_type, event_subtype,
     run_archive_all = os.path.join(dir_head1, apptest_layout.test_run_archive_dirname)
     test_instance_info['run_archive'] = os.path.join(run_archive_all, test_id)
 
-    test_instance_info['oth_path_to_sspace'] = othctl_runtime_config.path_to_sspace
+    test_instance_info['oth_path_to_sspace'] = get_config().path_to_sspace
 
     test_instance_info['build_directory'] = os.path.join(
         test_instance_info['oth_path_to_sspace'],
@@ -680,7 +680,7 @@ def get_status_info(test_id, event_type, event_subtype,
         test_instance_info['test'],
         test_instance_info['test_id'], apptest_layout.test_build_dirname)
 
-    test_instance_info['machine'] = othctl_runtime_config.machine_name
+    test_instance_info['machine'] = get_config().machine_name
 
     test_instance_info['workdir'] = os.path.join(
         test_instance_info['oth_path_to_sspace'],
@@ -689,13 +689,13 @@ def get_status_info(test_id, event_type, event_subtype,
         test_instance_info['test_id'], apptest_layout.test_run_dirname)
 
     job_account = no_value
-    if 'OTHCTL_PROJECT_ID' in os.environ:
-        job_account = os.environ['OTHCTL_PROJECT_ID']
-    elif 'OTHCTL_ACCT_ID' in os.environ:
-        job_account = os.environ['OTHCTL_ACCT_ID']
+    if get_config().project_id:
+        job_account = get_config().project_id
+    elif get_config().acct_id:
+        job_account = get_config().acct_id
     test_instance_info['job_account_id'] = job_account
     test_instance_info['path_to_oth_package'] = str(Path(__file__).resolve().parent.parent)
-    test_instance_info['oth_system_log_tag'] = othctl_runtime_config.system_log_tag
+    test_instance_info['oth_system_log_tag'] = get_config().system_log_tag
 
     #---
 
@@ -707,7 +707,7 @@ def get_status_info(test_id, event_type, event_subtype,
     event_info['event_value'] = (
         str(event_value) if event_value else no_value)
 
-    event_info['runtag'] = othctl_runtime_config.system_log_tag
+    event_info['runtag'] = get_config().system_log_tag
 
     file_check_alias = os.path.join(run_archive_all, test_id, 'check_alias.txt')
     if Path(file_check_alias).exists():
@@ -814,7 +814,7 @@ def parse_status_file(path_to_status_file, startdate, enddate,
     submit_col = StatusFile.STATUS_COLUMNS[StatusFile.STATUS_COLUMN_SUBMIT]
     check_col  = StatusFile.STATUS_COLUMNS[StatusFile.STATUS_COLUMN_CHECK]
 
-    print("parsing status file: " + path_to_status_file)
+    oh.log_debug("parsing status file: " + path_to_status_file)
     for line in sfile_lines:
         tmpline = line.lstrip()
         if not StatusFile.ignore_line(tmpline):
@@ -879,7 +879,7 @@ def parse_status_file2(path_to_status_file):
     submit_col = StatusFile.STATUS_COLUMNS[StatusFile.STATUS_COLUMN_SUBMIT]
     check_col  = StatusFile.STATUS_COLUMNS[StatusFile.STATUS_COLUMN_CHECK]
 
-    print('Parsing status file ' + path_to_status_file)
+    oh.log_debug('Parsing status file ' + path_to_status_file)
     for line in sfile_lines:
         tmpline = line.lstrip()
         if not StatusFile.ignore_line(tmpline):
@@ -906,9 +906,9 @@ def parse_status_file2(path_to_status_file):
 
     #print("shash=", shash)
     #print("failed_jobs=", failed_jobs)
-    print('Status dict:')
-    pprint.pprint(shash)
-    print('Failed jobs: ', failed_jobs)
+    oh.print('Status dict:')
+    oh.print(pprint.pformat(shash))
+    oh.print(f'Failed jobs: {failed_jobs}')
     return shash, failed_jobs
 
 #------------------------------------------------------------------------------
@@ -934,7 +934,7 @@ def summarize_status_file(path_to_status_file, startdate, enddate,
 
     flist = []
     ilist = []
-    print("parsing status file: " + path_to_status_file)
+    oh.log_debug("parsing status file: " + path_to_status_file)
     for line in sfile_lines:
         tmpline = line.lstrip()
         if len(tmpline) > 0 and tmpline[0] != StatusFile.COMMENT_LINE_INDICATOR:
@@ -945,9 +945,7 @@ def summarize_status_file(path_to_status_file, startdate, enddate,
             jobid2 = jobid1.split(".")
             jobid = jobid2[0]
 
-            print("====")
-            print("Test instance: " + tmpline)
-            print("job id: " + jobid)
+            oh.log_debug(f"Test instance: {tmpline.rstrip()}, job id: {jobid}")
 
             #Get the creation time.
             creationtime = words[start_col]
@@ -963,7 +961,7 @@ def summarize_status_file(path_to_status_file, startdate, enddate,
             # Get the number of passed tests.
             #Conservative check
             if (mycomputer_with_events_record.in_time_range(jobid, creationtime, startdate, enddate)):
-                print("In range")
+                oh.log_debug("In range")
 
                 number_of_tests += 1
 
@@ -988,15 +986,12 @@ def summarize_status_file(path_to_status_file, startdate, enddate,
             elif (startdate <= creationdate and
                   creationdate <= enddate and
                   jobid == StatusFile.PLACE_HOLDER):
-                print("In range")
+                oh.log_debug("In range")
                 number_of_tests += 1
                 number_of_inconclusive_tests += 1
                 ilist = ilist + [testid]
 
-            print(f"number of tests = {number_of_tests}")
-            print("====")
-            print()
-            print()
+            oh.log_debug(f"number of tests = {number_of_tests}")
 
     shash = {"number_of_tests": number_of_tests,
              "number_of_passed_tests": number_of_passed_tests,

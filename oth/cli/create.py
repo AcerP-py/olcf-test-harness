@@ -2,7 +2,8 @@ import argparse as ap
 import sys
 from pathlib import Path
 
-from oth.libraries.output_hub import OutputHub
+from oth.config import get_config
+from oth.libraries.output_hub import oh
 from oth.schedulers.slurm import Slurm
 
 EXAMPLE_BUILD_SCRIPT: str = """\
@@ -130,11 +131,8 @@ int main(int argc, char **argv) {
 
 
 def create(args: ap.Namespace) -> None:
-    oh: OutputHub = OutputHub(__name__)
-    from oth.config import othctl_runtime_config
-
-    if othctl_runtime_config.path_to_tests:
-        path_to_tests: Path = Path(othctl_runtime_config.path_to_tests).absolute()
+    if get_config().path_to_tests:
+        path_to_tests: Path = Path(str(get_config().path_to_tests)).absolute()
     else:
         oh.log_critical("OTHCTL_PATH_TO_TESTS is not set")
         sys.exit(1)
@@ -182,7 +180,7 @@ def create(args: ap.Namespace) -> None:
         app_path: Path = path_to_application / "Source/Common_Scripts"
         test_path: Path = path_to_test / "Scripts"
         if args.scheduler == "slurm":
-            template_name: str = Slurm(oh, use_jinja2=True).batch_script_template_file
+            template_name: str = Slurm(use_jinja2=True).batch_script_template_file
             template_content: str = EXAMPLE_SLURM_TEMPLATE
 
         # scheduler template

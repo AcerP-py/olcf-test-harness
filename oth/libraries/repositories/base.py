@@ -2,8 +2,6 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional
 
-from oth.libraries.output_hub import OutputHub
-
 
 class BaseRepository(ABC):
     executable: str = "echo"
@@ -32,5 +30,5 @@ class BaseRepository(ABC):
         pass
 
     @abstractmethod
-    def clone(self, destination: Path, logger: OutputHub) -> None:
+    def clone(self, destination: Path) -> None:
         pass

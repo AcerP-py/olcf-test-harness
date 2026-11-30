@@ -1,15 +1,12 @@
 import argparse as ap
 import sys
 
-from oth.libraries.output_hub import OutputHub
+from oth.libraries.input_files import oth_input_file
+from oth.libraries.output_hub import oh
+from oth.libraries.regression_test import Harness
 
 
 def run(args: ap.Namespace) -> None:
-    oh: OutputHub = OutputHub(__name__)
-
-    # Imports of OTH classes here so that envvars are parsed at the correct time
-    from oth.libraries.input_files import oth_input_file
-    from oth.libraries.regression_test import Harness
 
     oh.log_info("reading the harness input file")
     input_file = oth_input_file(
@@ -17,7 +14,6 @@ def run(args: ap.Namespace) -> None:
         runmodecmd=args.mode,
         app_filter=args.app_filter,
         test_filter=args.test_filter,
-        logger=oh,
     )
     oh.log_info("completed reading the harness input file")
 
@@ -27,7 +23,6 @@ def run(args: ap.Namespace) -> None:
 
     oth = Harness(
         input_file,
-        args.log_level,
         args.output,
         args.separate_build_stdio,
         args.reuse_first_build,

@@ -1,10 +1,10 @@
 import argparse as ap
-import os
 import sys
 from typing import List
 
 from oth import __version__
-from oth.libraries.output_hub import OutputHub
+from oth.config import init_config
+from oth.libraries.output_hub import oh
 
 from .create import create
 from .run import run
@@ -25,16 +25,16 @@ def main() -> None:
     arg_parser.add_argument(
         "--version",
         action="version",
-        version=__version__,
+        version=f"OLCF Test Harness: {__version__}",
     )
     arg_parser.add_argument(
         "-l",
         "--log-level",
-        default="WARNING",
+        default=ap.SUPPRESS,  # keeps argparse from appending "(default: None)" to the help
         type=str,
         choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
         required=False,
-        help="logging level",
+        help="logging level for the console and log file (default: WARNING)",
     )
     arg_parser.add_argument(
         "-c",
@@ -148,20 +148,23 @@ def main() -> None:
     # parse args
     args: ap.Namespace = arg_parser.parse_args()
 
-    # start harness
-    oh: OutputHub = OutputHub(
-        __name__,
-        log_level=args.log_level,
-        log_file="main.log",
-        console_log_level=args.log_level,
-        file_log_level=args.log_level,
+    # Load the runtime configuration now that the config file is known. The
+    # CLI log level overrides OTHCTL_LOG_LEVEL when given.
+    cli_level = getattr(args, "log_level", None)
+    cfg = init_config(
+        config_file=args.config_file,
+        overrides={
+            "OTHCTL_LOG_LEVEL": cli_level,
+            "OTHCTL_CONSOLE_LOG_LEVEL": cli_level,
+            "OTHCTL_FILE_LOG_LEVEL": cli_level,
+        },
     )
+
+    # start harness; oh takes its settings from the config
+    oh.configure_from_config(cfg)
+    oh.configure(log_file=cfg.log_file or "main.log")
     oh.log_info("starting harness")
     oh.log_info(f"invoked with: '{' '.join(sys.argv[1:])}'")
-
-    # Set config file envvar, if set
-    if args.config_file:
-        os.environ["OTHCTL_CONFIG_FILE"] = args.config_file
 
     oh.log_debug(f"parsed command line options: {args}")
     oh.log_info(f"Using machine config: {args.config_file}")

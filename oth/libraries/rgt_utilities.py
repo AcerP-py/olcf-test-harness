@@ -4,6 +4,9 @@ import os
 import sys
 import time
 
+from oth.config import get_config
+from oth.libraries.output_hub import oh
+
 #
 # The package provides utilities for the regression test harness.
 #
@@ -19,10 +22,7 @@ def unique_harness_id():
 class work_space_generator:
     def __init__(self):
 
-        # Must be inside this class to prevent circular import
-        from oth.config import othctl_runtime_config
-
-        self.__workspace = othctl_runtime_config.path_to_sspace
+        self.__workspace = get_config().path_to_sspace
         if self.__workspace == None:
             raise ValueError("OTHCTL_PATH_TO_SSPACE must be set in the environment!")
 
@@ -58,18 +58,17 @@ def try_symlink(target, link_name):
         # Allow interrupt from command line.
         raise
     except:
-        print(f'Failed to create symlink {link_name} to {target}.')
+        oh.log_warning(f'Failed to create symlink {link_name} to {target}.', exc_info=True)
 
 ########################################################################
 # Set environment variables that control harness behavior.
 ########################################################################
-def set_harness_environment(env_vars, override=False, logger=None):
+def set_harness_environment(env_vars, override=False):
     for k in env_vars:
         envk = oth_variable_name_modification(k)
         v = env_vars[k]
         if envk in os.environ and not override:
-            if logger:
-                logger.log_info(envk + " is already set. Skipping.")
+            oh.log_info(envk + " is already set. Skipping.")
         else:
             os.environ[envk] = v
 
