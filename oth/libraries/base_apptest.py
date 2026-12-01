@@ -61,18 +61,6 @@ class base_apptest(object):
     def doTasks(self,myTasks,myTestCheckoutLock):
         return
 
-    @abc.abstractmethod
-    def display_status(self):
-        return
-
-    @abc.abstractmethod
-    def generateReport(self,logfile,taskwords,mycomputer_with_events_record):
-        return
-
-    @abc.abstractmethod
-    def waitForAllJobsToCompleteQueue(self):
-        return
-
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     #                                                                 @
     # End of public methods.                                          @

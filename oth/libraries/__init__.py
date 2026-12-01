@@ -7,11 +7,9 @@ __all__ = [
                 'config_file',
                 'input_files',
                 'regression_test',
-                'status_file',
                 'repositories',
                 'rgt_loggers',
                 'rgt_state',
                 'command_line',
                 'get_machine_name',
-                'status_file_factory',
           ]

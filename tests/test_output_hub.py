@@ -2,7 +2,6 @@ import inspect
 import io
 import logging
 import re
-import sys
 import threading
 
 import pytest
@@ -43,16 +42,6 @@ def test_print_always_prints(capsys):
 class Terminal(io.StringIO):
     def isatty(self):
         return True
-
-
-def test_print_is_colored_only_on_a_terminal(capsys, monkeypatch):
-    oh.print("plain")  # captured output is not a terminal
-    assert capsys.readouterr().out == "plain\n"
-
-    terminal = Terminal()
-    monkeypatch.setattr(sys, "stdout", terminal)
-    oh.print("colored")
-    assert terminal.getvalue() == "\033[1;34mcolored\033[0m\n"
 
 
 def test_is_terminal():

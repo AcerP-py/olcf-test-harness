@@ -7,7 +7,9 @@ from oth.config import init_config
 from oth.libraries.output_hub import oh
 
 from .create import create
+from .info import info
 from .run import run
+from .status import duration, status
 
 
 def comma_separated_items(value: str) -> List[str]:
@@ -74,6 +76,20 @@ def main() -> None:
         help="test scheduler",
     )
 
+    # info subparser
+    info_parser: ap.ArgumentParser = sub_parsers.add_parser(
+        "info",
+        help="show info about a run",
+        formatter_class=ap.ArgumentDefaultsHelpFormatter,
+    )
+    info_parser.add_argument("run_id", type=str, help="run id (a UUID)")
+    info_parser.add_argument(
+        "-a", "--all", action="store_true", help="print all info, events, and metrics"
+    )
+    info_parser.add_argument(
+        "-j", "--json", action="store_true", help="print the full report as JSON"
+    )
+
     # run subparser
     run_parser: ap.ArgumentParser = sub_parsers.add_parser(
         "run",
@@ -105,9 +121,9 @@ def main() -> None:
         "--mode",
         nargs="+",
         default=["use_input_file"],
-        choices=("checkout", "start", "stop", "status"),
+        choices=("checkout", "start", "stop"),
         required=False,
-        help="perform checkout, start, stop, or status on application tests listed in the input file",
+        help="perform checkout, start, or stop on application tests listed in the input file",
     )
     run_parser.add_argument(
         "-sb",
@@ -145,8 +161,53 @@ def main() -> None:
         help="comma-separated list of regular expressions or strings used to select specific tests from the provided input file",
     )
 
+    # status subparser
+    status_parser: ap.ArgumentParser = sub_parsers.add_parser(
+        "status",
+        help="show the status of runs",
+        formatter_class=ap.ArgumentDefaultsHelpFormatter,
+    )
+    status_parser.add_argument(
+        "--start",
+        default="1d",
+        type=duration,
+        help="how far back the search window starts, for example 90m, 12h or 7d",
+    )
+    status_parser.add_argument(
+        "--end",
+        default="0s",
+        type=duration,
+        help="how far back the search window ends, for example 90m, 12h or 7d",
+    )
+    status_parser.add_argument(
+        "--not-complete",
+        action="store_true",
+        help="show only unfinished runs (not COMPLETED)",
+    )
+    status_parser.add_argument(
+        "--not-ok",
+        action="store_true",
+        help="show only unfinished or failed runs",
+    )
+    status_parser.add_argument(
+        "--application", type=str, default=None, help="show only this application"
+    )
+    status_parser.add_argument(
+        "--test", type=str, default=None, help="show only this test"
+    )
+    status_parser.add_argument(
+        "-n",
+        "--limit",
+        default=50,
+        type=int,
+        help="show at most this many runs, newest first",
+    )
+
     # parse args
     args: ap.Namespace = arg_parser.parse_args()
+    # additional args validation
+    if args.subcommand == "status" and args.start < args.end:
+        status_parser.error("--start must be at least as far in the past as --end")
 
     # Load the runtime configuration now that the config file is known. The
     # CLI log level overrides OTHCTL_LOG_LEVEL when given.
@@ -172,11 +233,17 @@ def main() -> None:
     # branch to sub-command
     if args.subcommand == "create":
         create(args)
+    elif args.subcommand == "info":
+        info(args)
     elif args.subcommand == "run":
         run(args)
+    elif args.subcommand == "status":
+        status(args)
     else:
         # TODO: remove when >= Python 3.7 because we can add required=True to add_subparsers
-        raise ValueError("you must specify a valid subcommand - options: (create, run)")
+        raise ValueError(
+            "you must specify a valid subcommand - options: (create, info, run, status)"
+        )
 
     oh.log_info("ending harness")
 

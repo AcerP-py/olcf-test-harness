@@ -2,8 +2,6 @@
 
 import collections
 import concurrent.futures
-import datetime
-import getpass
 import os
 import time
 import random # for shuffle
@@ -50,15 +48,6 @@ class Harness:
         time_stamp = time.strftime("%Y%m%d_%H%M%S", currenttime)
         self.__timestamp = time_stamp
 
-        # Generate common launch id
-        now_str = datetime.datetime.now().isoformat()
-        if len(now_str) == 26: # now_str includes microseconds
-            time_str = now_str[0:-4] # strip off last four characters
-        else:
-            time_str = now_str
-        user_str = getpass.getuser()
-        testshot_str = get_config().system_log_tag
-        self.__launch_id = f'{testshot_str}/{user_str}@{time_str}'
         self.__launched_tests = 0
         self.__failed_tests = 0
         self.__failed_test_list = []
@@ -117,36 +106,6 @@ class Harness:
         oh.log_info(message)
         return
 
-    def didAllTestsPass(self):
-        """Returns True if all tests have passed, otherwise False is returned.
-
-        Returns
-        -------
-        bool
-            A True return value means all tests have passed, otherwise a False value
-            is returned.
-        """
-        ret_value = True
-        for appname in self.__app_subtests.keys():
-            for stests in self.__app_subtests[appname]:
-                tmp_ret_value = stests.did_all_tests_pass(self.__config)
-                ret_value = ret_value and tmp_ret_value
-
-        return ret_value
-
-    #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-    #                                                                 @
-    # End of public methods.                                          @
-    #                                                                 @
-    #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-
-
-    #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-    #                                                                 @
-    # Private methods.                                                @
-    #                                                                 @
-    #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
-
     def __formAppTests(self):
         """ Sets up __apptests_dict. Keys are application name, values are list of test names. """
         application_names = set()
@@ -180,8 +139,7 @@ class Harness:
         """Runs the tasks of one subtest, logging to the log file of the test as well."""
         log_file = self.__test_log_file(subtest.getNameOfApplication(), subtest.getNameOfSubtest())
         with oh.log_to(log_file, self.__test_log_level):
-            return apptest.do_application_tasks(self.__launch_id,
-                                                subtest,
+            return apptest.do_application_tasks(subtest,
                                                 self.__tasks,
                                                 self.__stdout_stderr,
                                                 self.__separate_build_stdio,

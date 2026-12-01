@@ -11,7 +11,6 @@ from datetime import datetime
 import os
 import sys
 import copy
-import re
 from types import *
 from pathlib import Path
 
@@ -22,12 +21,13 @@ from oth.libraries.harness_internal_config import harness_modes
 from oth.libraries.base_apptest import base_apptest
 from oth.libraries.base_apptest import BaseApptestError
 from oth.libraries.layout_of_apps_directory import apptest_layout
-from oth.libraries.status_file import parse_status_file
-from oth.libraries.status_file import parse_status_file2
-from oth.libraries.status_file import summarize_status_file
-from oth.libraries.status_file import StatusFile
+from oth.libraries.repositories import create_repository, get_type_of_repository
+from oth.db import EventName, EventState, get_db_hub
 
 from oth.libraries.oth_database_loggers.oth_database_logger import OthDatabaseLogger
+
+# The value of a field that has none, as in the database loggers
+NO_VALUE = '[NO_VALUE]'
 
 #
 # Inherits "apptest_layout".
@@ -77,10 +77,8 @@ class subtest(base_apptest, apptest_layout):
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 
     def doTasks(self,
-                launchid=None,
                 tasks=None,
                 test_checkout_lock=None,
-                test_display_lock=None,
                 stdout_stderr=None,
                 separate_build_stdio=False,
                 reuse_first_build=False,
@@ -103,8 +101,6 @@ class subtest(base_apptest, apptest_layout):
             if harness_task == harness_modes.checkout:
                 if test_checkout_lock:
                     test_checkout_lock.acquire()
-
-                from oth.libraries.repositories import create_repository, get_type_of_repository
 
                 repository_type = get_type_of_repository()
                 name_of_application = self.getNameOfApplication()
@@ -134,7 +130,7 @@ class subtest(base_apptest, apptest_layout):
                     message = "Start of starting test."
                     oh.log_info(message)
 
-                    exit_code = self._start_test(launchid, stdout_stderr, separate_build_stdio=separate_build_stdio, reuse_first_build=reuse_first_build, reuse_build_from_id=reuse_build_from_id)
+                    exit_code = self._start_test(stdout_stderr, separate_build_stdio=separate_build_stdio, reuse_first_build=reuse_first_build, reuse_build_from_id=reuse_build_from_id)
 
                     message = "End of starting test"
                     oh.log_info(message)
@@ -144,187 +140,6 @@ class subtest(base_apptest, apptest_layout):
 
                 elif harness_task == harness_modes.stoptest:
                     self._stop_test()
-
-                elif harness_task == harness_modes.displaystatus:
-                    if test_display_lock:
-                        test_display_lock.acquire()
-
-                    self.display_status()
-
-                    if test_display_lock:
-                        test_display_lock.release()
-
-                elif harness_task == harness_modes.summarize_results:
-                    self.generateReport()
-
-    #
-    # Displays the status of the tests.
-    #
-    def display_status(self):
-        failed_jobs = []
-        oh.print("Testing status of: " + self.getNameOfApplication() + self.getNameOfSubtest())
-
-        #Parse the status file.
-        path_to_status_file = self.get_path_to_status_file()
-        (self.__status,failed_jobs) = parse_status_file2(path_to_status_file)
-
-        currenttime = time.localtime()
-        time1 = time.strftime("%Y %b %d %H:%M:%S\n",currenttime)
-        theader = "\n--------------------\n"
-        appname = "%s, %s\n" % (self.getNameOfApplication(), self.getNameOfSubtest())
-        w1 = "Warning: No tests passed!!\n"
-        s1 = "%20s %20s %20s %20s\n" % ("Total tests","Test passed", "Test failed", "Test inconclusive")
-        s2 = "%20s %20s %20s %20s\n" % (str(self.__status["number_of_tests"]),
-                                        str(self.__status["number_of_passed_tests"]),
-                                        str(self.__status["number_of_failed_tests"]),
-                                        str(self.__status["number_of_inconclusive_tests"])
-                                       )
-        bheader = "\n====================\n"
-
-        filename= apptest_layout.test_status_filename
-        dfile_obj = open(filename,"a")
-        dfile_obj.write(theader)
-        dfile_obj.write(time1)
-        dfile_obj.write(appname)
-        dfile_obj.write(s1)
-        dfile_obj.write(s2)
-        dfile_obj.write(bheader)
-        dfile_obj.close()
-
-        efile_obj = open("failed_jobs.txt","a")
-        efile_obj.write(theader)
-        efile_obj.write(time1)
-        efile_obj.write(appname)
-        for job in failed_jobs:
-            s3 = "%20s %20s %20s\n" % (job[0],job[1],job[2])
-            efile_obj.write(s3)
-        efile_obj.write(bheader)
-        efile_obj.close()
-
-    def generateReport(self,logfile,taskwords):
-        #Parse the status file.
-
-        starttimestring = taskwords[0]
-        starttimestring = starttimestring.strip()
-        starttimewords = starttimestring.split("_")
-        startdate = datetime(int(starttimewords[0]),int(starttimewords[1]),int(starttimewords[2]),
-                                      int(starttimewords[3]),int(starttimewords[4]))
-        oh.print("The startdate is " + startdate.ctime())
-
-        endtimestring = taskwords[1]
-        endtimestring = endtimestring.strip()
-        endtimewords = endtimestring.split("_")
-        enddate = datetime(int(endtimewords[0]),int(endtimewords[1]),int(endtimewords[2]),
-                                      int(endtimewords[3]),int(endtimewords[4]))
-        oh.print("The enddate is " + enddate.ctime())
-
-        #Parse the status file.
-        path_to_status_file = self.get_path_to_status_file()
-        self.__summary = summarize_status_file(path_to_status_file,startdate,enddate,mycomputer_with_events_record)
-
-        currenttime = time.localtime()
-        time1 = time.strftime("%Y %b %d %H:%M:%S\n",currenttime)
-        theader = "\n--------------------\n"
-        fieldheader = "{leading_space:41s} {attempts:10s} {passes:10s} {fails:10s} {inconclusive:10s}\n".format(leading_space="",
-                                                                                attempts="Attemps",
-                                                                                passes="Passed",
-                                                                                fails="Failures",
-                                                                                inconclusive="Inconclusive")
-
-        appname = "{app:20s} {test:20s} ".format(app=self.getNameOfApplication(), test=self.getNameOfSubtest())
-        results = "{attempts:10s} {passes:10s} {failures:10s} {inconclusive:10s}".format(
-                                          attempts=str(self.__summary["number_of_tests"]),
-                                          passes=str(self.__summary["number_of_passed_tests"]),
-                                          failures=str(self.__summary["number_of_failed_tests"]),
-                                          inconclusive=str(self.__summary["number_of_inconclusive_tests"]))
-
-        bheader = "\n====================\n"
-
-
-        dfile_obj = open(logfile,"a")
-        dfile_obj.write(theader)
-        dfile_obj.write(fieldheader)
-        dfile_obj.write(appname)
-        dfile_obj.write(results)
-        dfile_obj.write(bheader)
-        dfile_obj.close()
-
-        flag_test_has_passes = False
-        if self.__summary["number_of_failed_tests"] >= 0:
-            flag_test_has_passes = True
-
-        return {"Test_has_at_least_1_pass" : flag_test_has_passes,
-                "Number_attemps" : self.__summary["number_of_tests"],
-                "Number_passed" : self.__summary["number_of_passed_tests"],
-                "Number_failed" : self.__summary["number_of_failed_tests"],
-                "Number_inconclusive" : self.__summary["number_of_inconclusive_tests"],
-                "Failed_jobs" : self.__summary["failed_jobs"],
-                "Inconclusive_jobs" : self.__summary["inconclusive_jobs"]}
-
-    def waitForAllJobsToCompleteQueue(self, harness_config, timeout):
-        """Waits for subtest cycle to end.
-
-        A subtest cycle is the build, submit to job scheduler, and the
-        completion of the subtest in the scheduler.
-
-        Parameters
-        ----------
-        timeout : int
-            The maximum time to wait in minutes till the subtest cycle is complete.
-
-        Returns
-        -------
-        None
-
-        """
-
-        from machine_types.machine_factory import MachineFactory
-
-        # Set the time counters and other flags for ensuring a maximum
-        # wait time while checking completion of the test cycle.
-        time_between_checks = 5.0
-        timeout_secs = timeout*60.0
-        elapsed_time = 0.0
-
-        # Print an informational message on the maximum wait time.
-        message  = 'Waiting for all {} : {} tests to complete the testing cycle.\n'.format(self.getNameOfApplication(),self.getNameOfSubtest())
-        message += 'The maximum wait time is {}.\n'.format(str(timeout_secs))
-        message += 'The time between checks is {}.\n'.format(str(time_between_checks))
-        oh.log_info(message)
-
-        # Instantiate the machine for this computer.
-        mymachine = MachineFactory.create_machine(harness_config, self)
-
-        continue_checking = True
-        start_time = datetime.now()
-        while continue_checking:
-            time.sleep(time_between_checks)
-            elapsed_time = datetime.now() - start_time
-            message = 'Checking for subtest cycle completion at {} seconds.\n'.format(str(elapsed_time))
-            oh.log_info(message)
-
-            if mymachine.isTestCycleComplete(self):
-               continue_checking = False
-               break
-
-            elapsed_time = datetime.now() - start_time
-            if elapsed_time.total_seconds() > timeout_secs:
-                continue_checking = False
-                message_elapsed_time = 'After {} seconds the testing cycle has exceeded the maximum wait time.\n'.format(str(elapsed_time))
-                oh.log_warning(message_elapsed_time)
-
-        return
-
-    def did_all_tests_pass(self, harness_config):
-        from oth.machine_types.machine_factory import MachineFactory
-        from oth.libraries.status_file_factory import StatusFileFactory
-
-        # Instantiate the machine for this computer.
-        mymachine = MachineFactory.create_machine(harness_config, self)
-
-        ret_val = mymachine.did_all_tests_pass(self)
-
-        return ret_val
 
     def run_db_extensions(self):
         """ Public method for the _run_db_extensions function """
@@ -343,7 +158,6 @@ class subtest(base_apptest, apptest_layout):
     #                                                                 @
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     def _start_test(self,
-                    launchid,
                     stdout_stderr,
                     separate_build_stdio=False,
                     reuse_first_build=False,
@@ -386,7 +200,6 @@ class subtest(base_apptest, apptest_layout):
         # This will automatically build & submit
         exit_status = run_test(self.getNameOfApplication(),
                                self.getNameOfSubtest(),
-                               launch_id=launchid,
                                separate_build_stdio=separate_build_stdio)
         if exit_status > 0:
             oh.log_critical(f"Starting the test has failed with exit value {exit_status}.")
@@ -413,14 +226,7 @@ class subtest(base_apptest, apptest_layout):
 
         machine_name = get_config().machine_name
 
-        # this chunk of code to grab a job id taken from status_file.py
-        job_id = StatusFile.NO_VALUE
-        file_job_id = self.get_path_to_job_id_file()
-        if Path(file_job_id).exists():
-            file_ = open(file_job_id, 'r')
-            job_id_ = file_.read()
-            file_.close()
-            job_id = re.sub(' ', '', job_id_.split('\n')[0])
+        job_id = self._get_job_id()
 
         test_info = {
             'app': self.getNameOfApplication(),
@@ -428,7 +234,7 @@ class subtest(base_apptest, apptest_layout):
             'runtag': get_config().system_log_tag,
             'machine': machine_name,
             'test_id': self.get_harness_id(),
-            'event_time': self._get_event_time(event=StatusFile.EVENT_CHECK_START),
+            'event_time': self._get_event_time(EventName.CHECK, EventState.STARTED),
             'job_id': job_id
         }
 
@@ -469,73 +275,50 @@ class subtest(base_apptest, apptest_layout):
         os.chdir(currentdir)
         return failed_log == 0
 
+    def _get_job_id(self):
+        """ The scheduler job id from the SUBMIT event, or NO_VALUE if there is none.
+
+        Runs that are not submitted to a scheduler, such as local runs, have none. """
+        event = get_db_hub().get_event(self.get_harness_id(), EventName.SUBMIT, EventState.COMPLETED)
+        if event is None or not event.details or 'job_id' not in event.details:
+            return NO_VALUE
+        return str(event.details['job_id'])
+
     def _get_build_time(self):
-        """ Parses the build time from the status file """
-        return self._get_time_diff_of_status_files(StatusFile.EVENT_DICT[StatusFile.EVENT_BUILD_START][0], \
-                                                    StatusFile.EVENT_DICT[StatusFile.EVENT_BUILD_END][0])
+        """ Seconds from the start to the end of the build, or -1 if not recorded """
+        return self._get_duration(EventName.BUILD)
 
     def _get_execution_time(self):
-        """ Parses the binary execution time from the status file """
-        return self._get_time_diff_of_status_files(StatusFile.EVENT_DICT[StatusFile.EVENT_BINARY_EXECUTE_START][0], \
-                                                    StatusFile.EVENT_DICT[StatusFile.EVENT_BINARY_EXECUTE_END][0])
+        """ Seconds from the start to the end of the execution, or -1 if not recorded """
+        return self._get_duration(EventName.EXECUTE)
 
-    def _get_run_timestamp(self, event=StatusFile.EVENT_CHECK_END):
-        # Check for start event file and end event file
-        check_status_file = f"{self.get_path_to_test()}/{self.test_status_dirname}/{self.get_harness_id()}/"
-        check_status_file += f"{StatusFile.EVENT_DICT[event][0]}"
+    def _get_event_time(self, name, state):
+        """ The time of an event, or -1 if it is not recorded.
 
-        if not Path(f"{check_status_file}").exists():
-            oh.log_warning(f"Couldn't find required file for post-run time logging: {check_status_file}")
+        The database keeps UTC. The database loggers expect the local time, as an
+        ISO string without a time zone. """
+        run_id = self.get_harness_id()
+        event = get_db_hub().get_event(run_id, name, state)
+        if event is None:
+            oh.log_warning(f"Couldn't find event {name.value} {state.value} of run {run_id} in the database.")
             return -1
-        with open(f"{check_status_file}", 'r') as check_fstr:
-            line = next(check_fstr)
-            check_timestamp = line.split()[0]
-            # Convert to UTC
-            #dt_utc = datetime.strptime(check_timestamp, "%Y-%m-%dT%H:%M:%S.%f") \
-                #+ (datetime.utcnow() - datetime.now())
-            dt_utc = datetime.strptime(check_timestamp, "%Y-%m-%dT%H:%M:%S.%f")
-            ns_utc = int(datetime.timestamp(dt_utc)) * 1000 * 1000 * 1000
-        return ns_utc
+        return event.occurred_at.astimezone().strftime("%Y-%m-%dT%H:%M:%S.%f")
 
-    def _get_event_time(self, event=StatusFile.EVENT_CHECK_END):
-        # Check for start event file and end event file
-        status_file = f"{self.get_path_to_test()}/{self.test_status_dirname}/{self.get_harness_id()}/"
-        status_file += f"{StatusFile.EVENT_DICT[event][0]}"
+    def _get_duration(self, name):
+        """ Seconds from the start of an activity to its end, or -1 if either is not recorded """
+        db = get_db_hub()
+        run_id = self.get_harness_id()
 
-        if not Path(f"{status_file}").exists():
-            oh.log_warning(f"Couldn't find required file event time fetching: {status_file}")
+        start = db.get_event(run_id, name, EventState.STARTED)
+        # The activity ended either way
+        end = db.get_event(run_id, name, EventState.COMPLETED)
+        if end is None:
+            end = db.get_event(run_id, name, EventState.FAILED)
+
+        if start is None or end is None:
+            oh.log_warning(f"Couldn't find the start and the end of {name.value} of run {run_id} in the database.")
             return -1
-        with open(f"{status_file}", 'r') as fstr:
-            line = next(fstr)
-            event_time = line.split()[0]
-        return event_time
-
-    def _get_time_diff_of_status_files(self, start_event_file, end_event_file):
-        # Check for start event file and end event file
-        status_dir = f"{self.get_path_to_test()}/{self.test_status_dirname}/{self.get_harness_id()}"
-
-        for targ in [ f"{status_dir}/{start_event_file}", \
-                        f"{status_dir}/{end_event_file}" ]:
-            if not Path(f"{targ}").exists():
-                oh.log_warning(f"Couldn't find required file for time logging: {targ}")
-                return -1
-        start_timestamp = ''
-        end_timestamp = ''
-        with open(f"{status_dir}/{start_event_file}", 'r') as start_fstr:
-            line = next(start_fstr)
-            start_timestamp = line.split()[0]
-        with open(f"{status_dir}/{end_event_file}", 'r') as end_fstr:
-            line = next(end_fstr)
-            end_timestamp = line.split()[0]
-        if len(start_timestamp) <= 1 or len(end_timestamp) <= 1:
-            oh.log_error(f"Invalid start or end timestamp: {start_timestamp}, {end_timestamp}")
-            return -1
-        #start_ts_dt = datetime.fromisoformat(start_timestamp)
-        #end_ts_dt = datetime.fromisoformat(end_timestamp)
-        start_ts_dt = datetime.strptime(start_timestamp, "%Y-%m-%dT%H:%M:%S.%f")
-        end_ts_dt = datetime.strptime(end_timestamp, "%Y-%m-%dT%H:%M:%S.%f")
-        diff = end_ts_dt - start_ts_dt
-        return diff.total_seconds()   # diff in seconds
+        return (end.occurred_at - start.occurred_at).total_seconds()
 
     def _get_metrics(self):
         """ Parse the metrics.txt file for InfluxDB reporting """
@@ -634,8 +417,7 @@ class ApptestImproperInstantiationError(BaseApptestError):
     def message(self):
         return self.__message
 
-def do_application_tasks(launch_id,
-                         app_test,
+def do_application_tasks(app_test,
                          tasks,
                          stdout_stderr,
                          separate_build_stdio=False,
@@ -644,36 +426,10 @@ def do_application_tasks(launch_id,
     oh.print(f"Starting tasks for {app_test.getNameOfApplication()}.{app_test.getNameOfSubtest()}: {tasks}")
 
     # Non-zero exit status is failure
-    if app_test.doTasks(launchid=launch_id,
-                        tasks=tasks,
+    if app_test.doTasks(tasks=tasks,
                         stdout_stderr=stdout_stderr,
                         separate_build_stdio=separate_build_stdio,
                         reuse_first_build=reuse_first_build,
                         reuse_build_from_id=reuse_build_from_id):
         return False
     return True
-
-def wait_for_jobs_to_complete_in_queue(harness_config,
-                                       app_test_list,
-                                       timeout):
-    """ Waits for the list of subtests to complete a subtestb cycle.
-
-    Parameters
-    ----------
-    app_test_list : subtest
-        A list of subtests.
-
-    timeout : int
-        The maximum time in minutes to wait for the subtest cycle to complete.
-
-    Returns
-    -------
-    ???
-
-    """
-    for app_test in app_test_list:
-        app_test.waitForAllJobsToCompleteQueue(harness_config, timeout)
-
-    return
-
-

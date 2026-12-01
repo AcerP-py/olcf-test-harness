@@ -5,6 +5,7 @@ import sys
 import time
 
 from oth.config import get_config
+from oth.db.schema import uuid7
 from oth.libraries.output_hub import oh
 
 #
@@ -15,8 +16,8 @@ from oth.libraries.output_hub import oh
 # Returns a unique harnesss id string.
 ########################################################################
 def unique_harness_id():
-    # Return a unique id based on current time
-    return str(time.time())
+    # A UUID v7: it is the run id in the database, and it sorts by creation time
+    return str(uuid7())
 
 
 class work_space_generator:

@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Callable, Dict, Iterator, Optional
 
 import pytest
@@ -10,16 +11,23 @@ BASE_SETTINGS: Dict[str, str] = {
     "OTHCTL_SCHEDULER_TYPE": "slurm",
     # keeps tests from reading a machine config file such as master.ini
     "OTHCTL_USE_CONFIG_FILE": "0",
+    # SQLite is the default local database; make_config supplies its path
+    "OTHCTL_DB_SQLITE_ENABLE": "1",
+    "OTHCTL_DB_TF_ENABLE": "0",
 }
 
 
 @pytest.fixture
-def make_config() -> Iterator[Callable[..., OthctlRuntimeConfig]]:
+def make_config(tmp_path: Path) -> Iterator[Callable[..., OthctlRuntimeConfig]]:
     """Build a config from an explicit dict (never from os.environ) and
     install it as the process-wide config for the duration of the test."""
 
     def _make(settings: Optional[Dict[str, str]] = None) -> OthctlRuntimeConfig:
-        cfg = OthctlRuntimeConfig(environ={**BASE_SETTINGS, **(settings or {})})
+        defaults = {
+            **BASE_SETTINGS,
+            "OTHCTL_DB_SQLITE_PATH": str(tmp_path / "oth.sqlite"),
+        }
+        cfg = OthctlRuntimeConfig(environ={**defaults, **(settings or {})})
         set_config(cfg)
         return cfg
 

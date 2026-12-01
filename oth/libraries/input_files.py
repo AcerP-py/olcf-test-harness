@@ -51,8 +51,6 @@ class oth_input_file:
                     runmodetask = harness_modes.starttest
                 elif modetask == "stop":
                     runmodetask = harness_modes.stoptest
-                elif modetask == "status":
-                    runmodetask = harness_modes.displaystatus
                 else:
                     raise ValueError(
                         f"Found invalid task in the command line: {modetask}"

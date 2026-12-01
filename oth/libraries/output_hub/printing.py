@@ -1,10 +1,7 @@
 """Printing part of the output hub."""
 
-import sys
 from enum import Enum
 from typing import Optional
-
-from .terminal import is_terminal
 
 
 # no StrEnum in Python 3.6
@@ -23,7 +20,7 @@ def to_print_level(name: str) -> PrintLevel:
 
 
 class Printer:
-    """Prints to stdout, in color when it is a terminal."""
+    """Prints plain text to stdout."""
 
     def __init__(self, *args, output_level: str = "", **kwargs):
         super().__init__(*args, **kwargs)
@@ -40,21 +37,17 @@ class Printer:
     def output_level(self) -> str:
         return self._output_level.value
 
-    def _colorize_message(self, message: str) -> str:
-        # Checked on every call because stdout can be redirected or replaced.
-        return f"\033[1;34m{message}\033[0m" if is_terminal(sys.stdout) else message
-
     def print(self, message: str) -> None:
-        print(self._colorize_message(message))
+        print(message)
 
     def print_v(self, message: str) -> None:
         if self.output_level >= PrintLevel.V:
-            print(self._colorize_message(message))
+            print(message)
 
     def print_vv(self, message: str) -> None:
         if self.output_level >= PrintLevel.VV:
-            print(self._colorize_message(message))
+            print(message)
 
     def print_vvv(self, message: str) -> None:
         if self.output_level == PrintLevel.VVV:
-            print(self._colorize_message(message))
+            print(message)

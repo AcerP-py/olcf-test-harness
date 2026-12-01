@@ -100,36 +100,6 @@ class BaseMachine(metaclass=ABCMeta):
     def test_config(self):
         return
 
-    def isTestCycleComplete(self,stest):
-        """Checks if the subtest has completed its cycle.
-        Parameters
-        ----------
-        stest : A subtest object
-            The subtest instance is used to check if the testing cycle is complete.
-
-        Returns
-        -------
-        bool
-            If the bool is True, then the subtest cycle is complete. Otherwise
-            the cycle in progress.
-        """
-        return linux_utilities.isTestCycleComplete(stest)
-
-    def did_all_tests_pass(self,stest):
-        """Checks if the subtest has passed all of its tests.
-        Parameters
-        ----------
-        stest : A subtest object
-            The subtest instance is used to check if the all tests have passed.
-
-        Returns
-        -------
-        bool
-            If the bool is True, then the all tests have passed.
-        """
-
-        return linux_utilities.is_all_tests_passed(stest)
-
     def get_machine_name(self):
         """ Return a string with the system's name."""
         return self.__name

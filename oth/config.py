@@ -76,7 +76,7 @@ class OthctlRuntimeConfig:
     def _read_config_file(path: str) -> Dict[str, str]:
         if not Path(path).is_file():
             raise NameError(
-                f"Harness config file not found: {path} "
+                f"config file not found: {path} "
                 "(a bare file name is searched for in the current directory, "
                 "then in the harness 'configs' directory)"
             )
@@ -135,6 +135,26 @@ class OthctlRuntimeConfig:
 
         self.reuse_build_from = get("OTHCTL_REUSE_BUILD_FROM")
         self.node_metadata_file = get("OTHCTL_NODE_LOCATION_FILE", default="NONE")
+
+        # Database settings
+        self.db_tf_enable = get("OTHCTL_DB_TF_ENABLE", default="0", regex=r"^[0-1]$")
+        self.db_tf_path = get(
+            "OTHCTL_DB_TF_PATH", default=str(Path(self.harness_dir, "tf.db"))
+        )
+
+        self.db_sqlite_enable = get(
+            "OTHCTL_DB_SQLITE_ENABLE", default="1", regex=r"^[0-1]$"
+        )
+        self.db_sqlite_path = get(
+            "OTHCTL_DB_SQLITE_PATH", default=str(Path(self.harness_dir, "sqlite.db"))
+        )
+
+        # At least one local backend is required
+        if self.db_tf_enable != "1" and self.db_sqlite_enable != "1":
+            raise ValueError(
+                "at least one local database must be enabled: set "
+                "OTHCTL_DB_TF_ENABLE=1 or OTHCTL_DB_SQLITE_ENABLE=1"
+            )
 
         # Kafka variables
         self.kafka_uri = get("OTHCTL_KAFKA_URI")

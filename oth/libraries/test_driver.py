@@ -1,44 +1,20 @@
 """Builds, submits, and/or checks one instance of an application test."""
 
-import datetime
-import getpass
 import os
 import shutil
 from pathlib import Path
+from uuid import UUID
 
 # Harness imports
 from oth.config import get_config
-from oth.libraries import rgt_utilities, status_file
+from oth.db import Event, EventName, EventState, Run, get_db_hub
+from oth.libraries import rgt_utilities
 from oth.libraries.layout_of_apps_directory import apptest_layout as layout
 from oth.libraries.layout_of_apps_directory import get_path_to_logfile_from_scriptdir
 from oth.libraries.output_hub import oh
-from oth.libraries.status_file_factory import StatusFileFactory
 from oth.libraries.subtest_factory import SubtestFactory
 from oth.machine_types.machine_factory import MachineFactory
 
-
-def backup_status_file(test_status_dir):
-    """ Make a backup copy of master status file """
-    #
-    # Set the name of the source file (i.e., the status file to backup).
-    # status_dir = test_status_dir/.. (i.e., app/test/Status)
-    #
-    status_dir = os.path.dirname(test_status_dir)
-    fname = status_file.StatusFile.FILENAME
-    src = os.path.join(status_dir, fname)
-
-    #
-    # Set the name of the destination file (i.e., the backup file)
-    #
-    currenttime = datetime.datetime.now().isoformat()
-    backup_filename = ".backup." + fname + "." + currenttime
-    dest = os.path.join(status_dir, backup_filename)
-
-    #
-    # Now copy the status file to the backup file.
-    #
-    if Path(src).exists():
-        shutil.copyfile(src, dest)
 
 def read_job_file(test_status_dir):
     """ Read test_status_dir/job_id.txt to get job id """
@@ -52,10 +28,10 @@ def read_job_file(test_status_dir):
     return job_id
 
 def run_actions(apptest,
-                jstatus,
-                launch_id,
+                run_id,
                 actions,
-                separate_build_stdio=False):
+                separate_build_stdio=False,
+                new_run=False):
     """
     Generates and executes scripts to build, submit, and check a test,
     as selected by actions. Returns the exit value of each action.
@@ -65,6 +41,7 @@ def run_actions(apptest,
     """
     status_dir = apptest.get_path_to_status()
     ra_dir = apptest.get_path_to_runarchive()
+    db = get_db_hub()
 
     # Instantiate the machine for this computer.
     mymachine = MachineFactory.create_machine(apptest, separate_build_stdio=separate_build_stdio)
@@ -77,6 +54,19 @@ def run_actions(apptest,
         actions['check'] = True
         actions['resubmit'] = False
 
+    # A run is logged once, when it is created. Later invocations on the same
+    # unique id, for example the check run by the batch script, only log events.
+    if new_run:
+        try:
+            db.log_run(Run(application=apptest.getNameOfApplication(),
+                           test=apptest.getNameOfSubtest(),
+                           path_to_application=apptest.get_path_to_source(),
+                           path_to_run=apptest.get_path_to_runarchive(),
+                           run_id=run_id,
+                           scheduler=None if actions['run_local'] else get_config().scheduler_type))
+        except ValueError as e:
+            oh.log_error(f"The run is not logged to the database: {e}")
+
     #-----------------------------------------------------
     # In this section we build the binary.               -
     #                                                    -
@@ -85,7 +75,7 @@ def run_actions(apptest,
     if actions['build']:
         # Build the executable for this test on the specified machine
         scripts_dir = os.getcwd()
-        jstatus.log_event(status_file.StatusFile.EVENT_BUILD_START)
+        db.log_event(Event(run_id, EventName.BUILD, EventState.STARTED))
         try:
             build_exit_value = mymachine.build_executable()
         except KeyboardInterrupt:
@@ -99,7 +89,8 @@ def run_actions(apptest,
             build_exit_value = 1
             pass
 
-        jstatus.log_event(status_file.StatusFile.EVENT_BUILD_END, build_exit_value)
+        db.log_event(Event(run_id, EventName.BUILD,
+                           EventState.COMPLETED if build_exit_value == 0 else EventState.FAILED))
     #-----------------------------------------------------
     # In this section we submit the job.                 -
     #                                                    -
@@ -146,21 +137,28 @@ def run_actions(apptest,
         # Submit the batch script
         if make_batch_script_status:
             # Submit the batch script
-            jstatus.log_event(status_file.StatusFile.EVENT_SUBMIT_START, run_count_str)
+            oh.log_info(f"Submitting, run count {run_count_str}.")
+            db.log_event(Event(run_id, EventName.SUBMIT, EventState.STARTED))
             try:
                 submit_exit_value = mymachine.submit_batch_script()
-            finally:
-                jstatus.log_event(status_file.StatusFile.EVENT_SUBMIT_END, submit_exit_value)
+            except BaseException:
+                db.log_event(Event(run_id, EventName.SUBMIT, EventState.FAILED))
+                raise
 
             if submit_exit_value == 0:
-                # Log the job id.
                 job_id = read_job_file(status_dir)
-                if job_id != "0":
-                    jstatus.log_event(status_file.StatusFile.EVENT_JOB_QUEUED, job_id)
-                else:
+                if job_id == "0":
                     message = f"Submit error, failed to retrieve the job id."
                     oh.log_critical(message)
                     submit_exit_value = 1
+
+            # The details of a successful submission holds the job id
+            try:
+                db.log_event(Event(run_id, EventName.SUBMIT,
+                                   EventState.COMPLETED if submit_exit_value == 0 else EventState.FAILED,
+                                   details={"job_id": job_id} if submit_exit_value == 0 else None))
+            except ValueError as e:
+                oh.log_error(f"The submission is not logged to the database: {e}")
         else:
             submit_exit_value = 1
     elif actions['run_local'] and (build_exit_value == 0):
@@ -169,7 +167,7 @@ def run_actions(apptest,
 
         if make_batch_script_status:
             # run the batch script locally
-            jstatus.log_event(status_file.StatusFile.EVENT_BINARY_EXECUTE_START)
+            db.log_event(Event(run_id, EventName.EXECUTE, EventState.STARTED))
             kill_file = apptest.get_path_to_kill_file()
             if not Path(kill_file).exists():
                 with open(kill_file,"w") as kf:
@@ -178,8 +176,11 @@ def run_actions(apptest,
                 oh.log_info(message)
             try:
                 run_exit_value = mymachine.run_local_script()
-            finally:
-                jstatus.log_event(status_file.StatusFile.EVENT_BINARY_EXECUTE_END, run_exit_value)
+            except BaseException:
+                db.log_event(Event(run_id, EventName.EXECUTE, EventState.FAILED))
+                raise
+            db.log_event(Event(run_id, EventName.EXECUTE,
+                               EventState.COMPLETED if run_exit_value == 0 else EventState.FAILED))
 
     #-----------------------------------------------------
     # In this section we check the the results.          -
@@ -190,11 +191,12 @@ def run_actions(apptest,
         if not actions['submit']:
             job_id = read_job_file(status_dir)
         if job_id != "0" or actions["run_local"]:
-            jstatus.log_event(status_file.StatusFile.EVENT_CHECK_START)
+            db.log_event(Event(run_id, EventName.CHECK, EventState.STARTED))
             check_exit_value = mymachine.check_executable()
             mymachine.start_report_executable()
             mymachine.log_to_db()
-            jstatus.log_event(status_file.StatusFile.EVENT_CHECK_END, check_exit_value)
+            db.log_event(Event(run_id, EventName.CHECK,
+                               EventState.COMPLETED if check_exit_value == 0 else EventState.FAILED))
         else:
             message = f"Check error, failed to retrieve the job id."
             oh.log_critical(message)
@@ -215,7 +217,6 @@ def run_test(app,
              submit=False,
              check=False,
              resubmit=-1,
-             launch_id=None,
              unique_id=None,
              separate_build_stdio=False):
     """Builds, submits, and/or checks one instance of an application test.
@@ -235,10 +236,6 @@ def run_test(app,
     resubmit : int
         How many more times the batch script may resubmit itself. -1 means
         no limit, and 0 stops the test cycle without doing anything.
-
-    launch_id : str
-        The harness launch id to annotate the test status with. One is
-        generated by default.
 
     unique_id : str
         The unique id of an existing test instance. A new instance is
@@ -271,21 +268,17 @@ def run_test(app,
         'run_local': False
     }
 
-    if launch_id is None:
-        now_str = datetime.datetime.now().isoformat()
-        if len(now_str) == 26: # now_str includes microseconds
-            time_str = now_str[0:-4] # strip off last four characters
-        else:
-            time_str = now_str
-        launch_id = f'{get_config().system_log_tag}/{getpass.getuser()}@{time_str}'
-        oh.log_info(f'Generated launch id: {launch_id}')
-    else:
-        oh.log_info(f'Using launch id: {launch_id}')
-
+    # Without a unique id this is a new run, which has to be logged to the database
+    new_run = unique_id is None
     if unique_id is None:
         unique_id = rgt_utilities.unique_harness_id()
         oh.log_info(f'Generated unique id: {unique_id}')
     else:
+        # The unique id is the run id in the database, so it must be a UUID
+        try:
+            unique_id = str(UUID(unique_id))
+        except ValueError:
+            raise ValueError(f"unique id {unique_id!r} is not a UUID") from None
         oh.log_info(f'Using unique id: {unique_id}')
 
     scripts_dir = os.path.join(get_config().path_to_tests, app, test, layout.test_scripts_dirname)
@@ -349,20 +342,11 @@ def run_test(app,
             }
             rgt_utilities.set_harness_environment(apptest_env_vars, override=True)
 
-            # Make backup of master status file
-            backup_status_file(status_dir)
-
-            # We now create the status file if it doesn't already exist.
-            jstatus = StatusFileFactory.create(path_to_status_file=apptest.get_path_to_status_file())
-
-            # Initialize subtest entry 'unique_id' to status file.
-            jstatus.initialize_subtest(launch_id, unique_id)
-
             exit_values = run_actions(apptest,
-                                      jstatus,
-                                      launch_id,
+                                      unique_id,
                                       actions,
-                                      separate_build_stdio)
+                                      separate_build_stdio,
+                                      new_run)
 
             exit_value = 0
             for action in ('build', 'run_local', 'submit', 'check'):

@@ -10,7 +10,10 @@ from oth.config import (
     set_config,
 )
 
-ENV = {"OTHCTL_MACHINE": "m", "OTHCTL_SCHEDULER_TYPE": "slurm"}
+ENV = {
+    "OTHCTL_MACHINE": "m",
+    "OTHCTL_SCHEDULER_TYPE": "slurm",
+}
 NO_FILE = {**ENV, "OTHCTL_USE_CONFIG_FILE": "0"}
 
 
@@ -75,6 +78,8 @@ def test_defaults():
     assert cfg.git_machine_name == "master"
     assert cfg.influxdb_precision == "ns"
     assert cfg.kafka_disable == "0"
+    assert cfg.db_sqlite_enable == "1"
+    assert cfg.db_tf_enable == "0"
     # LSF compares this flag as a string
     assert cfg.lsf_submit_as_stdin == "0"
     for unset in (
@@ -88,7 +93,20 @@ def test_defaults():
         assert getattr(cfg, unset) is None
 
 
+def test_database_paths_default_to_harness_directory():
+    cfg = make({"OTHCTL_DB_TF_ENABLE": "1"})
+    assert cfg.db_sqlite_path == str(cfg.harness_dir / "sqlite.db")
+    assert cfg.db_tf_path == str(cfg.harness_dir / "tf.db")
+
+
+def test_at_least_one_local_database_must_be_enabled():
+    with pytest.raises(ValueError, match="at least one local database"):
+        make({"OTHCTL_DB_SQLITE_ENABLE": "0", "OTHCTL_DB_TF_ENABLE": "0"})
+
+
 SETTINGS = {
+    "db_sqlite_path": "custom.sqlite",
+    "db_tf_path": "custom-tf.db",
     "kafka_db_uri": "db1;db2",
     "acct_id": "acct",
     "git_machine_name": "from_source",

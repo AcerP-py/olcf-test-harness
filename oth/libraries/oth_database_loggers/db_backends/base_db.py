@@ -10,7 +10,7 @@ class BaseDBLogger(ABC):
     __metaclass__ = ABCMeta
 
     def __init__(self):
-        # Define what string to use if no value present, matches StatusFile.NO_VALUE
+        # Define what string to use if no value present
         self.NO_VALUE = "[NO_VALUE]"
 
     # @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
