@@ -1,10 +1,46 @@
 import subprocess
-from typing import List
+from typing import List, Optional
 
 from oth.config import get_config
 from oth.libraries.output_hub import oh
 
-from .base import BaseScheduler, SchedulerJob
+from .base import BaseScheduler, JobState, JobStatus, SchedulerJob
+
+_PENDING = {"PENDING", "CONFIGURING", "REQUEUED", "REQUEUE_HOLD", "RESV_DEL_HOLD"}
+_RUNNING = {"RUNNING", "COMPLETING", "SUSPENDED", "RESIZING", "SIGNALING", "STAGE_OUT"}
+_FAILED = {
+    "FAILED",
+    "TIMEOUT",
+    "CANCELLED",
+    "NODE_FAIL",
+    "OUT_OF_MEMORY",
+    "BOOT_FAIL",
+    "DEADLINE",
+    "PREEMPTED",
+    "REVOKED",
+}
+
+
+def parse_job_state(output: str) -> Optional[JobStatus]:
+    """The status from the first line of ``squeue -o %T`` or ``sacct -P -o State``.
+
+    Returns None when there is no line. A state such as ``CANCELLED by 123`` is
+    read by its first word."""
+    for line in output.splitlines():
+        words = line.split("|")[0].split()
+        if not words:
+            continue
+        state = words[0].upper()
+        if state == "COMPLETED":
+            return JobStatus(JobState.COMPLETED, state)
+        if state in _FAILED:
+            return JobStatus(JobState.FAILED, state)
+        if state in _PENDING:
+            return JobStatus(JobState.PENDING, state)
+        if state in _RUNNING:
+            return JobStatus(JobState.RUNNING, state)
+        return JobStatus(JobState.UNKNOWN, state)
+    return None
 
 
 class Slurm(BaseScheduler):
@@ -60,3 +96,16 @@ class Slurm(BaseScheduler):
                 oh.log_critical(submit_stderr.read())
 
         return result.returncode
+
+    def get_job_status(self, job_id: str) -> JobStatus:
+        # squeue knows the jobs that are queued or running, sacct also finished ones
+        queries = (
+            ["squeue", "-h", "-j", job_id, "-o", "%T"],
+            ["sacct", "-n", "-X", "-P", "-j", job_id, "-o", "State"],
+        )
+        for query in queries:
+            output = self._query(query)
+            status = parse_job_state(output) if output else None
+            if status is not None:
+                return status
+        return JobStatus(JobState.UNKNOWN)

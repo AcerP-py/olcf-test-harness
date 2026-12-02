@@ -1,9 +1,39 @@
 import subprocess
+from typing import Optional
 
 from oth.config import get_config
 from oth.libraries.output_hub import oh
 
-from .base import BaseScheduler, SchedulerJob
+from .base import BaseScheduler, JobState, JobStatus, SchedulerJob
+
+_PENDING = {"Q", "H", "W", "T", "S"}
+_RUNNING = {"R", "E", "B"}
+_FINISHED = {"F", "X"}
+
+
+def parse_job_state(output: str) -> Optional[JobStatus]:
+    """The status from the output of ``qstat -x -f``.
+
+    A finished job completed when its Exit_status is 0. Without an exit status
+    the outcome is not known."""
+    fields = {}
+    for line in output.splitlines():
+        name, separator, value = line.partition("=")
+        if separator:
+            fields[name.strip()] = value.strip()
+    state = fields.get("job_state", "").upper()
+    if state in _PENDING:
+        return JobStatus(JobState.PENDING, state)
+    if state in _RUNNING:
+        return JobStatus(JobState.RUNNING, state)
+    if state in _FINISHED:
+        exit_status = fields.get("Exit_status")
+        if exit_status is None:
+            return JobStatus(JobState.UNKNOWN, state)
+        if exit_status == "0":
+            return JobStatus(JobState.COMPLETED, state)
+        return JobStatus(JobState.FAILED, f"Exit_status={exit_status}")
+    return None
 
 
 class PBS(BaseScheduler):
@@ -57,3 +87,9 @@ class PBS(BaseScheduler):
                 oh.log_critical(submit_stderr.read())
 
         return result.returncode
+
+    def get_job_status(self, job_id: str) -> JobStatus:
+        output = self._query(["qstat", "-x", "-f", job_id])
+        return (parse_job_state(output) if output else None) or JobStatus(
+            JobState.UNKNOWN
+        )

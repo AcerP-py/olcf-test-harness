@@ -1,9 +1,31 @@
 import subprocess
+from typing import Optional
 
 from oth.config import get_config
 from oth.libraries.output_hub import oh
 
-from .base import BaseScheduler, SchedulerJob
+from .base import BaseScheduler, JobState, JobStatus, SchedulerJob
+
+_STATES = {
+    "PEND": JobState.PENDING,
+    "PSUSP": JobState.PENDING,
+    "WAIT": JobState.PENDING,
+    "RUN": JobState.RUNNING,
+    "USUSP": JobState.RUNNING,
+    "SSUSP": JobState.RUNNING,
+    "DONE": JobState.COMPLETED,
+    "EXIT": JobState.FAILED,
+}
+
+
+def parse_job_state(output: str) -> Optional[JobStatus]:
+    """The status from the first line of ``bjobs -noheader -o "stat"``."""
+    for line in output.splitlines():
+        words = line.split()
+        if words:
+            state = words[0].upper()
+            return JobStatus(_STATES.get(state, JobState.UNKNOWN), state)
+    return None
 
 
 class LSF(BaseScheduler):
@@ -68,3 +90,9 @@ class LSF(BaseScheduler):
                 oh.log_critical(submit_stderr.read())
 
         return result.returncode
+
+    def get_job_status(self, job_id: str) -> JobStatus:
+        output = self._query(["bjobs", "-noheader", "-o", "stat", job_id])
+        return (parse_job_state(output) if output else None) or JobStatus(
+            JobState.UNKNOWN
+        )

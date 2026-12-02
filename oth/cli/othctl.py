@@ -10,10 +10,31 @@ from .create import create
 from .info import info
 from .run import run
 from .status import duration, status
+from .update import update
 
 
 def comma_separated_items(value: str) -> List[str]:
     return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def add_run_selection_arguments(parser: ap.ArgumentParser) -> None:
+    """The arguments that select which runs a command looks at."""
+    parser.add_argument(
+        "--start",
+        default="1d",
+        type=duration,
+        help="how far back the search window starts, for example 90m, 12h or 7d",
+    )
+    parser.add_argument(
+        "--end",
+        default="0s",
+        type=duration,
+        help="how far back the search window ends, for example 90m, 12h or 7d",
+    )
+    parser.add_argument(
+        "--application", type=str, default=None, help="show only this application"
+    )
+    parser.add_argument("--test", type=str, default=None, help="show only this test")
 
 
 def main() -> None:
@@ -167,18 +188,7 @@ def main() -> None:
         help="show the status of runs",
         formatter_class=ap.ArgumentDefaultsHelpFormatter,
     )
-    status_parser.add_argument(
-        "--start",
-        default="1d",
-        type=duration,
-        help="how far back the search window starts, for example 90m, 12h or 7d",
-    )
-    status_parser.add_argument(
-        "--end",
-        default="0s",
-        type=duration,
-        help="how far back the search window ends, for example 90m, 12h or 7d",
-    )
+    add_run_selection_arguments(status_parser)
     status_parser.add_argument(
         "--not-complete",
         action="store_true",
@@ -190,12 +200,6 @@ def main() -> None:
         help="show only unfinished or failed runs",
     )
     status_parser.add_argument(
-        "--application", type=str, default=None, help="show only this application"
-    )
-    status_parser.add_argument(
-        "--test", type=str, default=None, help="show only this test"
-    )
-    status_parser.add_argument(
         "-n",
         "--limit",
         default=50,
@@ -203,11 +207,21 @@ def main() -> None:
         help="show at most this many runs, newest first",
     )
 
+    # update subparser
+    update_parser: ap.ArgumentParser = sub_parsers.add_parser(
+        "update",
+        help="ask the schedulers about unfinished runs and record failed jobs",
+        formatter_class=ap.ArgumentDefaultsHelpFormatter,
+    )
+    add_run_selection_arguments(update_parser)
+
     # parse args
     args: ap.Namespace = arg_parser.parse_args()
     # additional args validation
-    if args.subcommand == "status" and args.start < args.end:
-        status_parser.error("--start must be at least as far in the past as --end")
+    if args.subcommand in ("status", "update") and args.start < args.end:
+        (status_parser if args.subcommand == "status" else update_parser).error(
+            "--start must be at least as far in the past as --end"
+        )
 
     # Load the runtime configuration now that the config file is known. The
     # CLI log level overrides OTHCTL_LOG_LEVEL when given.
@@ -239,10 +253,12 @@ def main() -> None:
         run(args)
     elif args.subcommand == "status":
         status(args)
+    elif args.subcommand == "update":
+        update(args)
     else:
         # TODO: remove when >= Python 3.7 because we can add required=True to add_subparsers
         raise ValueError(
-            "you must specify a valid subcommand - options: (create, info, run, status)"
+            "you must specify a valid subcommand - options: (create, info, run, status, update)"
         )
 
     oh.log_info("ending harness")
