@@ -9,6 +9,7 @@ from uuid import UUID
 from oth.config import get_config
 from oth.db import Event, EventName, EventState, Run, get_db_hub
 from oth.libraries import rgt_utilities
+from oth.libraries.check_run import check_apptest
 from oth.libraries.layout_of_apps_directory import apptest_layout as layout
 from oth.libraries.layout_of_apps_directory import get_path_to_logfile_from_scriptdir
 from oth.libraries.output_hub import oh
@@ -60,7 +61,7 @@ def run_actions(apptest,
         try:
             db.log_run(Run(application=apptest.getNameOfApplication(),
                            test=apptest.getNameOfSubtest(),
-                           path_to_application=apptest.get_path_to_source(),
+                           path_to_application=apptest.get_path_to_application(),
                            path_to_run=apptest.get_path_to_runarchive(),
                            run_id=run_id,
                            scheduler=None if actions['run_local'] else get_config().scheduler_type))
@@ -191,12 +192,7 @@ def run_actions(apptest,
         if not actions['submit']:
             job_id = read_job_file(status_dir)
         if job_id != "0" or actions["run_local"]:
-            db.log_event(Event(run_id, EventName.CHECK, EventState.STARTED))
-            check_exit_value = mymachine.check_executable()
-            mymachine.start_report_executable()
-            mymachine.log_to_db()
-            db.log_event(Event(run_id, EventName.CHECK,
-                               EventState.COMPLETED if check_exit_value == 0 else EventState.FAILED))
+            check_exit_value = check_apptest(apptest)
         else:
             message = f"Check error, failed to retrieve the job id."
             oh.log_critical(message)

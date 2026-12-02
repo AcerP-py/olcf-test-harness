@@ -12,6 +12,12 @@ import re
 from pathlib import Path
 
 # Local imports.
+from oth.libraries.job_commands import (
+    check_run_command,
+    command_prefix,
+    log_execute_end,
+    log_execute_start,
+)
 from oth.libraries.output_hub import oh
 from oth.machine_types.base_machine import BaseMachine
 from oth.libraries.rgt_test import RgtTest
@@ -51,12 +57,11 @@ class Linux_x86_64(BaseMachine):
         harness_parameters['build_dir'] = self.apptest.get_path_to_workspace_build()
         harness_parameters['scripts_dir'] = self.apptest.get_path_to_scripts()
         harness_parameters['harness_id'] = self.apptest.get_harness_id()
-        harness_parameters['log_execute_start'] = (
-            f"log_binary_execution_time.py --scriptsdir {self.apptest.get_path_to_scripts()} --uniqueid {self.apptest.get_harness_id()} --mode start"
-        )
-        harness_parameters['log_execute_end'] = (
-            f"log_binary_execution_time.py --scriptsdir {self.apptest.get_path_to_scripts()} --uniqueid {self.apptest.get_harness_id()} --mode final"
-        )
+        prefix = command_prefix()
+        run_id = self.apptest.get_harness_id()
+        harness_parameters['log_execute_start'] = log_execute_start(run_id, prefix)
+        harness_parameters['log_execute_end'] = log_execute_end(run_id, prefix)
+        harness_parameters['check_run'] = check_run_command(run_id, prefix)
         self._rgt_test.harness_parameters.update(harness_parameters)
         self._rgt_test.print_test_parameters()
 

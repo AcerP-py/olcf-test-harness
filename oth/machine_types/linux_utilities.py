@@ -171,50 +171,6 @@ def make_batch_script_for_linux(a_machine):
 
     return bstatus
 
-def check_executable(a_machine,new_env):
-    """
-    Parameters
-    ----------
-    a_machine : A machine object with a Linux operating system.
-
-    new_env : A dictionary
-        A dictionary of environmental variables to be passed to Popen.
-
-    Returns
-    -------
-    int
-        The value of the check command exit status.
-    """
-
-    # Get the current location of execution.
-    my_current_frame = inspect.currentframe()
-    my_current_frame_info = inspect.getframeinfo(my_current_frame)
-    my_functioname = my_current_frame_info.function
-    checkcmd = a_machine.check_command
-    path_to_checkscript = a_machine.apptest.get_path_to_scripts()
-    check_command_line = _form_proper_command_line(path_to_checkscript,checkcmd)
-
-    message = f"The check command line is {check_command_line}."
-    oh.log_info(message)
-
-    check_outfile = "output_check.txt"
-    check_stdout = open(check_outfile, "w")
-
-    if new_env != None:
-        p = subprocess.Popen(check_command_line,shell=True,env=new_env,stdout=check_stdout,stderr=subprocess.STDOUT)
-    else:
-        p = subprocess.Popen(check_command_line,shell=True,stdout=check_stdout,stderr=subprocess.STDOUT)
-
-    p.wait()
-    check_stdout.close()
-
-    check_exit_status = p.returncode
-
-    message = f"The check command return code {check_exit_status}."
-    oh.log_info(message)
-
-    return check_exit_status
-
 def build_executable(a_machine, new_env):
     """ Return the status of the build. Runs the build command.
 

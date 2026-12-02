@@ -269,70 +269,6 @@ class BaseMachine(metaclass=ABCMeta):
         exit_status = linux_utilities.run_local_script(self)
         return exit_status
 
-    def check_executable(self):
-        """Checks the results of the test and returns pass-failure status of the test.
-       
-        Returns
-        -------
-        int :
-            The exist status of the check command.
-        """
-        currentdir = os.getcwd()
-        runarchive_dir = self.apptest.get_path_to_runarchive()
-
-        # We now change to the runarchive directory.
-        os.chdir(runarchive_dir)
-
-        message = f"The current working directory is {runarchive_dir} "
-        oh.log_info(message)
-
-        # We now run the check command.
-        new_env = None
-        check_status = linux_utilities.check_executable(self,new_env)
-
-        self._write_check_exit_status(check_status)
-
-        # We now change back to starting directory.
-        os.chdir(currentdir)
-
-        message = f"The current working directory is {currentdir} "
-        oh.log_info(message)
-
-        return check_status
-
-    def start_report_executable(self):
-        """Starts the report executable command.
-        
-        Return
-        ------
-        int : The exit status of executing the report command.
-        """
-        report_command_str = self.test_config.get_report_command()
-
-        if not report_command_str:
-            oh.log_info("No report command provided, skipping report step.")
-            return 0
-
-        oh.log_info(f"Running report executable script report script {report_command_str }.")
-        
-        exit_status = self._start_report_script(self.test_config.get_report_command())
-        return exit_status
-
-    def log_to_db(self):
-        """
-        Logs the results to enabled database backends if able
-        
-        Return
-        ------
-        bool: Success (True), otherwise, not logged to Databases
-        """
-        message = f"Attempting to log to Databases."
-
-        oh.log_info(message)
-        
-        exit_status = self._log_to_db()
-        return exit_status
-
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     #                                                                 @
     # End of public methods.                                          @
@@ -380,39 +316,6 @@ class BaseMachine(metaclass=ABCMeta):
                     oh.log_critical(f"Encountered an error copying a test's Source directory from {path_to_test_source} to {path_to_build_directory}")
                     return proc.returncode
         return 0
-
-    def _write_check_exit_status(self, cstatus):
-        """ Write the status of checking results to the status directory."""
-
-        status_file = self.apptest.get_path_to_job_status_file()
-        with open(status_file, "w")  as file_obj:
-            message = f"Writing check_exit_status {cstatus} into {status_file}"
-            oh.log_info(message)
-            file_obj.write(str(cstatus))
-        return
-
-    def _start_report_script(self, reportcmd):
-        """ Check if results are correct. """
-        currentdir = os.getcwd()
-        oh.log_debug(f"current directory in base_machine: {currentdir}")
-        runarchive_dir = self.apptest.get_path_to_runarchive()
-        os.chdir(runarchive_dir)
-        oh.log_debug(f"Starting report script in base_machine: {os.getcwd()}")
-        path_to_reportscript = os.path.join(self.apptest.get_path_to_scripts(), reportcmd)
-        oh.log_debug(f"Using report script: {path_to_reportscript}")
-
-        args = shlex.split(path_to_reportscript)
-        report_outfile = "output_report.txt"
-        report_stdout = open(report_outfile, "w")
-        p = subprocess.Popen(args, stdout=report_stdout, stderr=subprocess.STDOUT)
-        p.wait()
-        report_stdout.close()
-        report_exit_status = p.returncode
-        os.chdir(currentdir)
-        return report_exit_status
-
-    def _log_to_db(self):
-        return self.apptest._run_db_extensions()
 
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     #                                                                 @

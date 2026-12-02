@@ -32,6 +32,7 @@ class RgtTest:
         "application_test_harness_id": "harness_id",
         "log_binary_execute_start": "log_execute_start",
         "log_binary_execute_end": "log_execute_end",
+        "check_run": "check_run",
     }
     """Valid key values for the Harness parameter dictionary."""
 

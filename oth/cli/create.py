@@ -80,8 +80,9 @@ ldd ${BUILD_DIR}/hello_world > ldd.txt
 {{log_execute_start}}
 
 srun -N {{nodes}} -n {{(nodes | int)*(ppn | int)}} --ntasks-per-node={{ppn}} ${BUILD_DIR}/hello_world | tee output.txt
+exit_code=${PIPESTATUS[0]}
 
-{{log_execute_end}}
+{{log_execute_end}} $exit_code
 
 # Ensure we return to the starting directory.
 cd $SCRIPTS_DIR
@@ -90,7 +91,7 @@ cd $SCRIPTS_DIR
 cp $WORK_DIR/* $RESULTS_DIR
 
 # Check the final results.
-check_executable_driver.py -p $RESULTS_DIR -i $HARNESS_ID
+{{check_run}}
 
 # Uncomment this if you want the test to resubmit
 #test_harness_driver.py -r {{max_submissions}} ;;

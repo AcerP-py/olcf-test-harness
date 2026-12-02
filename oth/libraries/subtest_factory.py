@@ -38,7 +38,6 @@ class SubtestFactory():
     @staticmethod
     def make_subtest(name_of_application=None,
                      name_of_subtest=None,
-                     db_logger=None,
                      tag=None):
         """Returns an instance of a subtest object.
 
@@ -54,9 +53,6 @@ class SubtestFactory():
         name_of_subtest : str
             The name of test within the application. 
 
-        db_logger : A oth_database_logger object
-            A database logger object.
-
         tag : str
             A string that serves as unique identifier for a subtest test iteration.
 
@@ -64,7 +60,6 @@ class SubtestFactory():
         
         a_subtest = subtest(name_of_application=name_of_application,
                             name_of_subtest=name_of_subtest,
-                            db_logger=db_logger,
                             tag=tag)
         return a_subtest
 
