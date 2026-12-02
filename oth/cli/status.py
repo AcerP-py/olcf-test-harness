@@ -1,10 +1,12 @@
 import argparse as ap
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from typing import List, Sequence
 
 from oth.db import Event, Run, get_db_hub, job_id, run_status
 from oth.libraries.output_hub import oh
+from oth.libraries.output_hub.terminal import is_terminal
 
 from .display import format_table, local_time
 
@@ -21,6 +23,19 @@ def duration(value: str) -> timedelta:
             f"s, m, h, d or w, for example 12h"
         )
     return timedelta(seconds=int(match.group(1)) * _UNIT_SECONDS[match.group(2)])
+
+
+_GREEN, _RED, _YELLOW, _RESET = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+
+
+def _color_label(label: str) -> str:
+    if label == "COMPLETED":
+        color = _GREEN
+    elif label.startswith("FAILED"):
+        color = _RED
+    else:
+        color = _YELLOW
+    return f"{color}{label}{_RESET}"
 
 
 def status(args: ap.Namespace) -> None:
@@ -60,6 +75,8 @@ def status(args: ap.Namespace) -> None:
         return
 
     shown = rows[: args.limit]
+    if is_terminal(sys.stdout):
+        shown = [(*row[:4], _color_label(row[4]), *row[5:]) for row in shown]
     oh.print(
         format_table(
             ("RUN ID", "APPLICATION", "TEST", "STARTED", "STATUS", "SCHEDULER", "JOB"),
