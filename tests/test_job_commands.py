@@ -86,7 +86,7 @@ def test_job_command_text_has_no_backslashes(make_config) -> None:
     [
         ("0", "COMPLETED", '{"exit_code": 0}'),
         ("3", "FAILED", '{"exit_code": 3}'),
-        ("", "FAILED", '{"exit_code": null}'),
+        ("", "COMPLETED", '{"exit_code": null}'),
         ("oops", "FAILED", '{"exit_code": null}'),
     ],
 )

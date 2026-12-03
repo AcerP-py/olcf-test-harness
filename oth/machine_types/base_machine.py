@@ -13,6 +13,7 @@ import subprocess
 import shlex
 import sys
 from pathlib import Path
+from typing import Optional
 
 # Harness imports
 from oth.config import get_config
@@ -52,6 +53,9 @@ class BaseMachine(metaclass=ABCMeta):
         self.__scheduler = create_scheduler(scheduler_type, use_jinja2=use_jinja2)
         """An object of type BaseScheduler : This object is the job resource scheduler. See the
            classs SchedulerFactory for more details."""
+
+        self.job_id: Optional[str] = None
+        """The id the scheduler gave to the last submitted job."""
 
         self.__apptest = apptest
         self.__separate_build_stdio = separate_build_stdio
@@ -156,18 +160,9 @@ class BaseMachine(metaclass=ABCMeta):
         if cwd != ra_dir:
             os.chdir(cwd)
 
-        # Record job id
-        self.write_jobid_to_status(scheduler_job)
+        self.job_id = scheduler_job.id
 
         return submit_exit_value
-
-    def write_jobid_to_status(self, job: SchedulerJob):
-        """ Write the job id to the appropriate status file """
-        jobid_file = self.apptest.get_path_to_job_id_file()
-        fileobj = open(jobid_file, "w")
-        id_string = "%20s\n" % (job.id)
-        fileobj.write(id_string)
-        fileobj.close()
 
     def make_batch_script(self):
         """Creates the batch script for running the test.

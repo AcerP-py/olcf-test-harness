@@ -37,7 +37,7 @@ class SQLiteDatabase(DatabaseBackend):
     SQLite locking.
     """
 
-    IS_LOCAL: bool = True
+    IS_READABLE: bool = True
 
     SQLITE_SCHEMA_VERSION: int = 1
 

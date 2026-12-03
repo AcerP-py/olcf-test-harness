@@ -52,11 +52,6 @@ class Harness:
         self.__failed_tests = 0
         self.__failed_test_list = []
 
-        # Log file of the harness, and the level of the log files of the tests.
-        # Log files always have a consistent level, whatever the console level is.
-        self.__log_file = "./harness_log_files" + "." + self.__timestamp + "/" + Harness.LOGGER_NAME + "." + self.__timestamp + ".txt"
-        self.__test_log_level = "DEBUG" if oh.file_log_level == "DEBUG" else "INFO"
-
     def __str__(self):
         message = ( "\nPath to tests: " + get_config().path_to_tests  + "\n"
                     "Tests: " + str(self.__tests) + "\n"
@@ -78,8 +73,7 @@ class Harness:
     def run_me(self,
                my_warning_messages=None):
 
-        with oh.log_to(self.__log_file, self.__test_log_level):
-            self.__run_me(my_warning_messages)
+        self.__run_me(my_warning_messages)
 
     def __run_me(self, my_warning_messages):
         # Log the start of the harness.
@@ -121,30 +115,23 @@ class Harness:
         app_subtests = []
         for (appname, tests) in self.__apptests_dict.items():
             for testname in tests:
-                # the messages of creating the test also go to its log file
-                with oh.log_to(self.__test_log_file(appname, testname), self.__test_log_level):
-                    subtest = SubtestFactory.make_subtest(name_of_application=appname,
-                                                          name_of_subtest=testname,
-                                                          tag=self.__timestamp)
+                subtest = SubtestFactory.make_subtest(name_of_application=appname,
+                                                      name_of_subtest=testname,
+                                                      tag=self.__timestamp)
 
                 app_subtests.append(subtest)
         if self.__shuffle:
             random.shuffle(app_subtests)
         return app_subtests
 
-    def __test_log_file(self, appname, testname):
-        return "harness_log_files" + "." + self.__timestamp + "/" + appname + "/" + appname + "__" + testname +  ".logfile.txt"
-
     def __do_subtest_tasks(self, subtest):
-        """Runs the tasks of one subtest, logging to the log file of the test as well."""
-        log_file = self.__test_log_file(subtest.getNameOfApplication(), subtest.getNameOfSubtest())
-        with oh.log_to(log_file, self.__test_log_level):
-            return apptest.do_application_tasks(subtest,
-                                                self.__tasks,
-                                                self.__stdout_stderr,
-                                                self.__separate_build_stdio,
-                                                self.__reuse_first_build,
-                                                self.__reuse_build_from_id)
+        """Runs the tasks of one subtest."""
+        return apptest.do_application_tasks(subtest,
+                                            self.__tasks,
+                                            self.__stdout_stderr,
+                                            self.__separate_build_stdio,
+                                            self.__reuse_first_build,
+                                            self.__reuse_build_from_id)
 
     def __run_subtests_asynchronously(self):
         future_to_appname = {}

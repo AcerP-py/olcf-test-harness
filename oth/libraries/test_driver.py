@@ -8,6 +8,7 @@ from uuid import UUID
 # Harness imports
 from oth.config import get_config
 from oth.db import Event, EventName, EventState, Run, get_db_hub
+from oth.db import job_id as job_id_of_events
 from oth.libraries import rgt_utilities
 from oth.libraries.check_run import check_apptest
 from oth.libraries.layout_of_apps_directory import apptest_layout as layout
@@ -16,17 +17,6 @@ from oth.libraries.output_hub import oh
 from oth.libraries.subtest_factory import SubtestFactory
 from oth.machine_types.machine_factory import MachineFactory
 
-
-def read_job_file(test_status_dir):
-    """ Read test_status_dir/job_id.txt to get job id """
-    job_id = "0"
-    fpath = os.path.join(test_status_dir, layout.job_id_filename)
-    if Path(fpath).exists():
-        jfile = open(fpath, "r")
-        job_line = jfile.readline()
-        jfile.close()
-        job_id = str.strip(job_line)
-    return job_id
 
 def run_actions(apptest,
                 run_id,
@@ -40,7 +30,6 @@ def run_actions(apptest,
     This function uses the machine_types library.
 
     """
-    status_dir = apptest.get_path_to_status()
     ra_dir = apptest.get_path_to_runarchive()
     db = get_db_hub()
 
@@ -147,7 +136,7 @@ def run_actions(apptest,
                 raise
 
             if submit_exit_value == 0:
-                job_id = read_job_file(status_dir)
+                job_id = mymachine.job_id or "0"
                 if job_id == "0":
                     message = f"Submit error, failed to retrieve the job id."
                     oh.log_critical(message)
@@ -190,7 +179,7 @@ def run_actions(apptest,
     check_exit_value = 0
     if actions['check']:
         if not actions['submit']:
-            job_id = read_job_file(status_dir)
+            job_id = job_id_of_events(db.get_events(run_id)) or "0"
         if job_id != "0" or actions["run_local"]:
             check_exit_value = check_apptest(apptest)
         else:
@@ -309,8 +298,7 @@ def run_test(app,
                     shutil.rmtree(runarchive_dir,ignore_errors=True)
                     return 0
 
-            # Create the status and run archive directories for this test instance
-            status_dir = apptest.create_test_status()
+            # Create the run archive directory for this test instance
             ra_dir = apptest.create_test_runarchive()
 
             # Create the temporary workspace path for this test instance -- does not create build_dir
@@ -333,7 +321,6 @@ def run_test(app,
                 'TEST_BUILD_DIR'      : build_dir,
                 'TEST_WORK_DIR'       : apptest.get_path_to_workspace_run(),
                 'TEST_SOURCE_DIR'     : apptest.get_path_to_test_source(),
-                'TEST_STATUS_DIR'     : status_dir,
                 'TEST_RUNARCHIVE_DIR' : ra_dir
             }
             rgt_utilities.set_harness_environment(apptest_env_vars, override=True)

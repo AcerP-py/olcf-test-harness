@@ -53,7 +53,7 @@ class TextFileDatabase(DatabaseBackend):
     Run writes create the time index link before publishing the run record.
     """
 
-    IS_LOCAL: bool = True
+    IS_READABLE: bool = True
 
     TFD_VERSION: int = 1
 

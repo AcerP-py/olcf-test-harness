@@ -261,10 +261,10 @@ class DatabaseBackend(ABC):
     with the same natural key already exists, and must not modify any existing
     record when it does.
 
-    A backend whose records can be read back sets ``IS_LOCAL``.
+    A backend whose records can be read back sets ``IS_READABLE``.
     """
 
-    IS_LOCAL: bool = False
+    IS_READABLE: bool = False
 
     @abstractmethod
     def log_run(self, run: Run) -> None:

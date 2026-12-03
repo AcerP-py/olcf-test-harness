@@ -52,14 +52,16 @@ def log_execute_end(run_id: str, prefix: str) -> str:
     """A bash function that logs the end of the execution, followed by a call to
     it, so that the template supplies the exit code: ``{{ log_execute_end }} $rc``.
 
-    The state follows the exit code. A missing or non-numeric code is a failure.
+    The state follows the exit code. A missing code is recorded as null and counts
+    as completed. A code that is not a number is a failure.
     """
     return "\n".join(
         [
             "log_execute_end() {",
             """    local rc="${1:-}" state=COMPLETED details='{"exit_code": null}'""",
             '    case "$rc" in',
-            "        ''|*[!0-9]*) state=FAILED ;;",
+            "        '') ;;",
+            "        *[!0-9]*) state=FAILED ;;",
             """        *) details='{"exit_code": '"$rc"'}'; [ "$rc" -eq 0 ] || state=FAILED ;;""",
             "    esac",
             f"    {prefix} -m oth.job.event --run-id {run_id} --name EXECUTE"

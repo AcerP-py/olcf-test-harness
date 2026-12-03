@@ -32,8 +32,6 @@ class apptest_layout:
     test_kill_filename = '.kill_test'
     test_rc_filename = '.testrc'
     test_summary_filename = 'rgt_summary.txt'
-    job_status_filename = 'job_status.txt'
-    job_id_filename = 'job_id.txt'
     app_logger_filename = 'application_logfile.txt'
 
 
@@ -44,7 +42,6 @@ class apptest_layout:
     test_run_dirname = 'workdir'
     test_run_archive_dirname = 'Run_Archive'
     test_scripts_dirname = 'Scripts'
-    test_status_dirname = 'Status'
     test_source_dirname = 'Source'
     test_performance_dirname = 'Performance'
     test_logfile_dirname = 'LogFiles'
@@ -69,9 +66,6 @@ class apptest_layout:
         'test_input_ini'  : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_input_ini_filename),
         'test_input_yaml'  : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_input_yaml_filename),
         'kill_file'       : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_kill_filename),
-        'status_dir'      : os.path.join("${pdir}", "${app}", "${test}", test_status_dirname, "${id}"),
-        'job_id_file'     : os.path.join("${pdir}", "${app}", "${test}", test_status_dirname, "${id}", job_id_filename),
-        'job_status_file' : os.path.join("${pdir}", "${app}", "${test}", test_status_dirname, "${id}", job_status_filename),
         'logfile_dir'     : os.path.join("${pdir}", "${app}", "${test}", test_run_archive_dirname, "${id}",test_logfile_dirname),
         'logfile'         : os.path.join("${pdir}", "${app}", "${test}", test_run_archive_dirname, "${id}",test_logfile_dirname,app_logger_filename)
     }
@@ -179,12 +173,6 @@ class apptest_layout:
         return self.__apptest_layout['runarchive_dir']
 
     #
-    # Returns the path to the test status directory.
-    #
-    def get_path_to_status(self):
-        return self.__apptest_layout['status_dir']
-
-    #
     # Returns the path to the test workspace directory.
     #
     def get_path_to_workspace(self):
@@ -210,34 +198,6 @@ class apptest_layout:
         if not self.__workspace:
             return None
         return os.path.join(self.__workspace, apptest_layout.test_run_dirname)
-
-    #
-    # Returns the path to the test status directory.
-    #
-    def create_test_status(self):
-        """
-        Get Status directory for test instance.
-        Create directory if it does not exist.
-        """
-        spath = self.get_path_to_status()
-        if not Path(spath).exists():
-            os.makedirs(spath)
-
-        #
-        # Create convenience link to latest status dir
-        #
-        apptest_dir = self.get_path_to_test()
-        latest_lnk = os.path.join(apptest_dir, apptest_layout.test_status_dirname, 'latest')
-        try:
-            # Checks if link exists, then removes it
-            # Link may be broken, unlink will still work
-            if os.path.islink(latest_lnk):
-                os.unlink(latest_lnk)
-        except FileNotFoundError as e:
-            oh.log_warning("Could not remove 'latest' link in Status.")
-        try_symlink(spath, latest_lnk)
-
-        return spath
 
     def create_test_runarchive(self):
         """
@@ -271,15 +231,13 @@ class apptest_layout:
     def create_workspace_links(self):
         """
         Create convenience links from/to this workspace to associated
-        Status and Run_Archive directories.
+        the Run_Archive directory.
         """
-        st_dir = self.get_path_to_status()
         ra_dir = self.get_path_to_runarchive()
         ws_dir = self.get_path_to_workspace()
         build_dir = self.get_path_to_workspace_build()
         run_dir = self.get_path_to_workspace_run()
 
-        try_symlink(st_dir, os.path.join(ws_dir, apptest_layout.test_status_dirname))
         try_symlink(ra_dir, os.path.join(ws_dir, apptest_layout.test_run_archive_dirname))
         # if reusing a build, and the build directory doesn't exist
         # if it does exist, it's probably set to the current test, and we can ignore it
@@ -290,7 +248,6 @@ class apptest_layout:
             try_symlink(get_config().reuse_build_from, os.path.join(ws_dir, apptest_layout.test_build_dirname))
         try_symlink(build_dir, os.path.join(ra_dir, apptest_layout.test_build_dirname))
         try_symlink(run_dir, os.path.join(ra_dir, apptest_layout.test_run_dirname))
-        try_symlink(st_dir, os.path.join(ra_dir, apptest_layout.test_status_dirname))
 
     def create_test_workspace(self, path_to_workspace):
         """
@@ -324,40 +281,12 @@ class apptest_layout:
     def get_path_to_rc_file(self):
         return self.__apptest_layout['test_rc']
 
-    # Returns the path to the job status file.
-    def get_path_to_job_status_file(self):
-        return self.__apptest_layout['job_status_file']
-
-    # Returns the path to the job id file.
-    def get_path_to_job_id_file(self):
-        return self.__apptest_layout['job_id_file']
-
     def get_path_to_performance_dir(self):
         return self.__apptest_layout['test_perf']
-
-    def get_path_to_start_binary_time(self,uniqueid):
-        path = None
-        tmppath = os.path.join(self.__apptest_layout['status_dir'],
-                               "start_binary_execution_timestamp.txt")
-
-        if Path(tmppath).exists():
-           path = tmppath
-
-        return path
 
     @property
     def logfile_directory_path(self):
         return self.__apptest_layout['logfile_dir']
-
-    def get_path_to_end_binary_time(self,uniqueid):
-        path = None
-        tmppath = os.path.join(self.__apptest_layout['status_dir'],
-                               "final_binary_execution_timestamp.txt")
-
-        if Path(tmppath).exists():
-           path = tmppath
-
-        return path
 
     #
     # Sets the application and test directory structure.

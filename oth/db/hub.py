@@ -32,7 +32,7 @@ class DBHub:
     A backend that cannot be set up is fatal: the process exits. A database error
     on a write is logged and does not affect the other backends. Any other
     exception on a write is a logic error and propagates. A read that fails finds
-    nothing. Only local backends are read."""
+    nothing. Only readable backends are read."""
 
     def __init__(self):
         self.db_backends: List[DatabaseBackend] = []
@@ -79,9 +79,9 @@ class DBHub:
         self._log_all("metrics", lambda b: b.log_metrics(metrics))
 
     def _get_first(self, what: str, read: Callable[[DatabaseBackend], Optional[T]]):
-        """The first result from a local backend that has one, or None."""
+        """The first result from a readable backend that has one, or None."""
         for backend in self.db_backends:
-            if not backend.IS_LOCAL:
+            if not backend.IS_READABLE:
                 continue
             try:
                 result = read(backend)
@@ -96,7 +96,7 @@ class DBHub:
         return None
 
     def get_run(self, run_id: Union[UUID, str]) -> Optional[Run]:
-        """The run from the first local backend that has it, or None."""
+        """The run from the first readable backend that has it, or None."""
         return self._get_first(f"run {run_id}", lambda b: b.get_run(run_id))
 
     def get_runs(
@@ -107,7 +107,7 @@ class DBHub:
         application: Optional[str] = None,
         test: Optional[str] = None,
     ) -> List[Run]:
-        """The runs from the first local backend that has any, newest first."""
+        """The runs from the first readable backend that has any, newest first."""
         return (
             self._get_first(
                 "runs",
@@ -128,21 +128,21 @@ class DBHub:
         name: Union[EventName, str],
         state: Union[EventState, str],
     ) -> Optional[Event]:
-        """The event from the first local backend that has it, or None."""
+        """The event from the first readable backend that has it, or None."""
         return self._get_first(
             f"event {name} {state} of run {run_id}",
             lambda b: b.get_event(run_id, name, state),
         )
 
     def get_events(self, run_id: Union[UUID, str]) -> List[Event]:
-        """The events of the run from the first local backend that has any."""
+        """The events of the run from the first readable backend that has any."""
         return (
             self._get_first(f"events of run {run_id}", lambda b: b.get_events(run_id))
             or []
         )
 
     def get_metrics(self, run_id: Union[UUID, str]) -> Optional[Metrics]:
-        """The metrics from the first local backend that has them, or None."""
+        """The metrics from the first readable backend that has them, or None."""
         return self._get_first(
             f"metrics of run {run_id}", lambda b: b.get_metrics(run_id)
         )
