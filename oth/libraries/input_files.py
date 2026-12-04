@@ -5,7 +5,7 @@ from oth.config import get_config
 from oth.libraries.output_hub import oh
 
 
-class oth_input_file:
+class OthInputFile:
     # These are the keywords in the input file.
     test_entry = "test"
     include_entry = "include"
@@ -52,7 +52,7 @@ class oth_input_file:
             firstword = str.lower(words[0])
 
             # Parse the line,depending upon what type of entry it is.
-            if firstword == oth_input_file.test_entry:
+            if firstword == OthInputFile.test_entry:
                 # Check that there are at either 4 or 5 items in the line
                 if not (len(words) == 4 or len(words) == 5):
                     raise ValueError(f"Invalid number of words in test line: {tmpline}")
@@ -96,7 +96,7 @@ class oth_input_file:
                     # Add nm_iters parallel copies of the same test
                     for _i in range(nm_iters):
                         self.__tests.append([app, subtest])
-            elif firstword == oth_input_file.include_entry:
+            elif firstword == OthInputFile.include_entry:
                 if len(words) == 2:
                     self.__read_file(words[1])
                 else:
@@ -107,7 +107,7 @@ class oth_input_file:
                 raise ValueError(f"Invalid line in harness input file: {tmpline}.")
 
     def __is_comment_line(self, word):
-        return word[0] == oth_input_file.comment_line_entry
+        return word[0] == OthInputFile.comment_line_entry
 
     def get_tests(self):
         return self.__tests

@@ -14,7 +14,7 @@ from typing import List, Optional
 from oth.config import init_config
 from oth.db import Event, EventName, EventState, get_db_hub
 from oth.job import run_id
-from oth.libraries.layout_of_apps_directory import apptest_layout
+from oth.libraries.layout_of_apps_directory import AppTestLayout
 from oth.libraries.output_hub import oh
 
 
@@ -59,8 +59,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             log_file=str(
                 Path(
                     run.path_to_run,
-                    apptest_layout.test_logfile_dirname,
-                    apptest_layout.app_logger_filename,
+                    AppTestLayout.test_logfile_dirname,
+                    AppTestLayout.app_logger_filename,
                 )
             ),
             console_log_level="WARNING",

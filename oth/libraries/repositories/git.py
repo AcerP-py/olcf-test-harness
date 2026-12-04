@@ -10,11 +10,11 @@ from oth.libraries.output_hub import oh
 from .base import BaseRepository
 
 
-class IncorrectGitRepositoryOrigin(Exception):
+class IncorrectGitRepositoryOriginError(Exception):
     pass
 
 
-class InvalidGitTransferProtocol(Exception):
+class InvalidGitTransferProtocolError(Exception):
     def __init__(self, protocol: str):
         super().__init__(f"{protocol} is not a valid Git transfer protocol")
 
@@ -86,7 +86,7 @@ class GitRepository(BaseRepository):
         elif data_transfer_protocol == "https":
             app_url = f"{get_config().git_https_server_url}/{parent_dir}/{self.application}.git"
         else:
-            raise InvalidGitTransferProtocol(data_transfer_protocol)
+            raise InvalidGitTransferProtocolError(data_transfer_protocol)
 
         return app_url
 
@@ -114,6 +114,6 @@ class GitRepository(BaseRepository):
                 f"The directory {clone_path} exists and is already cloned. Therefore we will will skip cloning repository {self.url}."
             )
         elif repo_status == GitCloneStatus.CLONED_WITH_INCORRECT_ORIGIN:
-            raise IncorrectGitRepositoryOrigin(
+            raise IncorrectGitRepositoryOriginError(
                 f"The directory {clone_path} is an existing git repository whose origin is not {self.url}."
             )

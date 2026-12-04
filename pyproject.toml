@@ -51,6 +51,7 @@ include = [
     "oth/libraries/output_hub/*",
     "oth/libraries/repositories/*",
     "oth/libraries/input_files.py",
+    "oth/libraries/layout_of_apps_directory.py",
     "oth/libraries/rgt_test.py",
     "oth/schedulers/*"
 ]
@@ -61,6 +62,7 @@ select = [
     "W",    # pycodestyle warnings
     "F",    # pyflakes
     "I",    # isort (import sorting)
+    "N",    # pep8-naming
     "B",    # flake8-bugbear (likely bugs)
     "UP",   # pyupgrade (modern syntax for the target version)
     "C4",   # flake8-comprehensions
@@ -88,6 +90,7 @@ files = [
     "tests",
     "oth/cli",
     "oth/db",
+    "oth/libraries/layout_of_apps_directory.py",
     "oth/libraries/output_hub",
     "oth/libraries/repositories",
     "oth/schedulers"

@@ -11,7 +11,7 @@ from oth.db import Event, EventName, EventState, Run, get_db_hub
 from oth.db import job_id as job_id_of_events
 from oth.libraries import rgt_utilities
 from oth.libraries.check_run import check_apptest
-from oth.libraries.layout_of_apps_directory import apptest_layout as layout
+from oth.libraries.layout_of_apps_directory import AppTestLayout as layout
 from oth.libraries.layout_of_apps_directory import get_path_to_logfile_from_scriptdir
 from oth.libraries.output_hub import oh
 from oth.libraries.subtest_factory import SubtestFactory

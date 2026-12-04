@@ -4,14 +4,14 @@ from pathlib import Path
 from typing import List
 
 from oth.config import get_config
-from oth.libraries.input_files import oth_input_file
+from oth.libraries.input_files import OthInputFile
 from oth.libraries.output_hub import oh
 from oth.libraries.repositories import create_repository, get_type_of_repository
 
 
 def checkout(args: ap.Namespace) -> None:
     """Clone the application repositories of the tests in the input file."""
-    input_file = oth_input_file(
+    input_file = OthInputFile(
         inputfilename=args.input_file,
         app_filter=args.app_filter,
     )

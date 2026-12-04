@@ -9,8 +9,8 @@ from oth.libraries.repositories.base import BaseRepository
 from oth.libraries.repositories.git import (
     GitCloneStatus,
     GitRepository,
-    IncorrectGitRepositoryOrigin,
-    InvalidGitTransferProtocol,
+    IncorrectGitRepositoryOriginError,
+    InvalidGitTransferProtocolError,
 )
 
 # ---------------------------------------------------------------------------
@@ -140,7 +140,7 @@ def test_build_repository_url_from_env(make_config):
     )
 
     make_config({**base, "OTHCTL_GIT_DATA_TRANSFER_PROTOCOL": "proto"})
-    with pytest.raises(InvalidGitTransferProtocol):
+    with pytest.raises(InvalidGitTransferProtocolError):
         GitRepository("pytest")
 
 
@@ -157,7 +157,7 @@ def test_clone(origin, tmp_path):
     gr.clone(dest)
 
     gr.url = "https://example.invalid/app.git"
-    with pytest.raises(IncorrectGitRepositoryOrigin):
+    with pytest.raises(IncorrectGitRepositoryOriginError):
         gr.clone(dest)
 
 

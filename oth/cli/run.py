@@ -1,7 +1,7 @@
 import argparse as ap
 import sys
 
-from oth.libraries.input_files import oth_input_file
+from oth.libraries.input_files import OthInputFile
 from oth.libraries.output_hub import oh
 from oth.libraries.regression_test import Harness
 
@@ -9,7 +9,7 @@ from oth.libraries.regression_test import Harness
 def run(args: ap.Namespace) -> None:
 
     oh.log_info("reading the harness input file")
-    input_file = oth_input_file(
+    input_file = OthInputFile(
         inputfilename=args.input_file,
         app_filter=args.app_filter,
         test_filter=args.test_filter,

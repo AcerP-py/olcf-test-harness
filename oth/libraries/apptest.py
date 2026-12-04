@@ -19,15 +19,15 @@ from oth.config import get_config
 from oth.libraries.output_hub import oh
 from oth.libraries.base_apptest import base_apptest
 from oth.libraries.base_apptest import BaseApptestError
-from oth.libraries.layout_of_apps_directory import apptest_layout
+from oth.libraries.layout_of_apps_directory import AppTestLayout
 
 #
-# Inherits "apptest_layout".
+# Inherits "AppTestLayout".
 #
-class subtest(base_apptest, apptest_layout):
+class subtest(base_apptest, AppTestLayout):
     """
     An instantiation of a single app+test to run.
-    The class is derived from classes base_apptest and apptest_layout.
+    The class is derived from classes base_apptest and AppTestLayout.
     """
 
     def __init__(self,
@@ -48,7 +48,7 @@ class subtest(base_apptest, apptest_layout):
                               get_config().path_to_tests,
                               tag)
 
-        apptest_layout.__init__(self,
+        AppTestLayout.__init__(self,
                                 get_config().path_to_tests,
                                 name_of_application,
                                 name_of_subtest,

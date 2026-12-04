@@ -1,325 +1,204 @@
 #!/usr/bin/env python3
 
-"""Encapsulates the app/test dirctory layout
+"""Encapsulates the app/test directory layout.
 
-This contains classes that encapsulate the directorty structure of an
-app/test, and provides module level methods for accessing the paths 
-to files and directories of the app/test layout.
+The layout of a checked out test is::
+
+    <apps_root>/<app>/Source
+    <apps_root>/<app>/<test>/Source
+    <apps_root>/<app>/<test>/Scripts/{rgt_test_input.ini,rgt_test_input.yaml,.kill_test}
+    <apps_root>/<app>/<test>/Run_Archive/<id>/LogFiles/application_logfile.txt
 """
 
-# Python package imports
-import copy
-import os
 import sys
 from pathlib import Path
-from string import Template
+from typing import Optional
 
-# NCCS Test Harness Package Imports
 from oth.config import get_config
 from oth.libraries.output_hub import oh
 from oth.libraries.rgt_utilities import try_symlink, unique_harness_id
 
-class apptest_layout:
-    """
-    Stores information on the directory structure of the checked out harness applications and tests.
-    """
 
-    # Define specific file names
-    test_input_ini_filename = 'rgt_test_input.ini'
-    test_input_yaml_filename = 'rgt_test_input.yaml'
-    test_kill_filename = '.kill_test'
-    app_logger_filename = 'application_logfile.txt'
+class AppTestLayout:
+    """The directory structure of one checked out application test."""
 
+    # File names
+    test_input_ini_filename = "rgt_test_input.ini"
+    test_input_yaml_filename = "rgt_test_input.yaml"
+    test_kill_filename = ".kill_test"
+    app_logger_filename = "application_logfile.txt"
 
-    # Define specific directory names
-    app_source_dirname = 'Source'
-    test_build_dirname = 'build_directory'
-    test_run_dirname = 'workdir'
-    test_run_archive_dirname = 'Run_Archive'
-    test_scripts_dirname = 'Scripts'
-    test_source_dirname = 'Source'
-    test_logfile_dirname = 'LogFiles'
+    # Directory names
+    app_source_dirname = "Source"
+    test_source_dirname = "Source"
+    test_scripts_dirname = "Scripts"
+    test_run_archive_dirname = "Run_Archive"
+    test_logfile_dirname = "LogFiles"
+    test_build_dirname = "build_directory"
+    test_run_dirname = "workdir"
 
-    # Define special file suffixes
-    suffix_for_ignored_tests = '.ignore_test'
-    suffix_for_ignored_apps  = '.ignore_app'
+    def __init__(
+        self,
+        applications_rootdir,
+        name_of_application,
+        name_of_subtest,
+        harness_id=None,
+    ):
+        self._appname = name_of_application
+        self._testname = name_of_subtest
+        self._testid = harness_id or unique_harness_id()
+        self._workspace = None
 
-    directory_structure_template = {
-        'app'             : os.path.join("${pdir}", "${app}"),
-        'app_source'      : os.path.join("${pdir}", "${app}", app_source_dirname),
-        'test'            : os.path.join("${pdir}", "${app}", "${test}"),
-        'test_source'     : os.path.join("${pdir}", "${app}", "${test}", test_source_dirname),
-        'runarchive_dir'  : os.path.join("${pdir}", "${app}", "${test}", test_run_archive_dirname, "${id}"),
-        'scripts_dir'     : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname),
-        'test_input_ini'  : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_input_ini_filename),
-        'test_input_yaml'  : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_input_yaml_filename),
-        'kill_file'       : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_kill_filename),
-        'logfile'         : os.path.join("${pdir}", "${app}", "${test}", test_run_archive_dirname, "${id}",test_logfile_dirname,app_logger_filename)
-    }
+        app = Path(applications_rootdir, name_of_application)
+        test = app / name_of_subtest
+        scripts = test / self.test_scripts_dirname
+        self._paths = {
+            "app": app,
+            "app_source": app / self.app_source_dirname,
+            "test": test,
+            "test_source": test / self.test_source_dirname,
+            "scripts": scripts,
+            "test_input_ini": scripts / self.test_input_ini_filename,
+            "test_input_yaml": scripts / self.test_input_yaml_filename,
+            "kill_file": scripts / self.test_kill_filename,
+            "runarchive": test / self.test_run_archive_dirname / self._testid,
+        }
 
-    #
-    # Constructor
-    #
-    def __init__(self,
-                 applications_rootdir,
-                 name_of_application,
-                 name_of_subtest,
-                 harness_id=None):
-        self.__applications_root = applications_rootdir
-        self.__appname = name_of_application
-        self.__testname = name_of_subtest
-        self.__workspace = None
-
-        if harness_id == None:
-            harness_id = unique_harness_id()
-        self.__testid = harness_id
-
-        # Set the application and test layout
-        self.__apptest_layout = copy.deepcopy(apptest_layout.directory_structure_template)
-        self.__setApplicationTestLayout()
-
-    # Check that the required paths to source and scripts exist
     def check_paths(self):
-        """ Returns False if the Source dir, Scripts dir, or test input ini files don't exist """
-        # Check that the Application dir exists
-        if not Path(self.__apptest_layout['app']).exists():
-            oh.log_error(f"Could not find the Application root directory for App={self.__appname}, Test={self.__testname}.")
-            return False
-        # Check that the Application's Source dir exists
-        if not Path(self.get_path_to_source()).exists():
-            oh.log_error(f"Could not find the Source directory for App={self.__appname}, Test={self.__testname}.")
-            return False
-        # Check that the Test dir exists
-        if not Path(self.__apptest_layout['test']).exists():
-            oh.log_error(f"Could not find the test directory for App={self.__appname}, Test={self.__testname}.")
-            return False
-        # Check that the Scripts directory exists
-        if not Path(self.get_path_to_scripts()).exists():
-            oh.log_error(f"Could not find the Scripts directory for App={self.__appname}, Test={self.__testname}.")
-            return False
-        # Check that the an rgt_test_ini.ini file exists 
-        if not (Path(self.__apptest_layout['test_input_ini']).exists() or \
-                Path(self.__apptest_layout['test_input_yaml']).exists()):
-            oh.log_error(f"Could not find the test input file for App={self.__appname}, Test={self.__testname}.")
+        """Returns False (and logs why) if a required directory or input file is missing."""
+        where = f"App={self._appname}, Test={self._testname}"
+        required = [
+            ("app", "the Application root directory"),
+            ("app_source", "the Source directory"),
+            ("test", "the test directory"),
+            ("scripts", "the Scripts directory"),
+        ]
+        for key, description in required:
+            if not self._paths[key].exists():
+                oh.log_error(f"Could not find {description} for {where}.")
+                return False
+        if not (
+            self._paths["test_input_ini"].exists()
+            or self._paths["test_input_yaml"].exists()
+        ):
+            oh.log_error(f"Could not find the test input file for {where}.")
             return False
         return True
 
-    # Return the harness id for the test (may be None)
+    # The getters return strings: callers build commands and template values from them.
+
     def get_harness_id(self):
-        return self.__testid
+        return self._testid
 
     @property
-    def path_of_test_input_file_ini(self):
-        """Returns the path to the subtest input file. """
-        return self.__apptest_layout['test_input_ini']
+    def path_of_test_input_file_ini(self) -> str:
+        return str(self._paths["test_input_ini"])
 
     @property
-    def path_of_test_input_file_yaml(self):
-        """Returns the path to the subtest input file. """
-        return self.__apptest_layout['test_input_yaml']
+    def path_of_test_input_file_yaml(self) -> str:
+        return str(self._paths["test_input_yaml"])
 
-    @property
-    def path_to_logfile(self) :
-        """Returns the path to the subtest logfile."""
-        return self.__apptest_layout['logfile']
+    def get_path_to_application(self) -> str:
+        return str(self._paths["app"])
 
-    #
-    # Returns the path to the application directory.
-    #
-    def get_path_to_application(self):
-        return self.__apptest_layout['app']
+    def get_path_to_source(self) -> str:
+        """The application source directory."""
+        return str(self._paths["app_source"])
 
-    #
-    # Returns the path to the application source directory.
-    #
-    def get_path_to_source(self):
-        return self.__apptest_layout['app_source']
+    def get_path_to_test_source(self) -> str:
+        return str(self._paths["test_source"])
 
-    #
-    # Returns the path to the test's source directory.
-    #
-    def get_path_to_test_source(self):
-        return self.__apptest_layout['test_source']
+    def get_path_to_test(self) -> str:
+        return str(self._paths["test"])
 
-    #
-    # Returns the path to the test directory.
-    #
-    def get_path_to_test(self):
-        return self.__apptest_layout['test']
+    def get_path_to_scripts(self) -> str:
+        return str(self._paths["scripts"])
 
-    #
-    # Returns the path to the test scripts directory.
-    #
-    def get_path_to_scripts(self):
-        return self.__apptest_layout['scripts_dir']
+    def get_path_to_runarchive(self) -> str:
+        return str(self._paths["runarchive"])
 
-    #
-    # Returns the path to the test run archive directory.
-    #
-    def get_path_to_runarchive(self):
-        return self.__apptest_layout['runarchive_dir']
+    def get_path_to_kill_file(self) -> str:
+        return str(self._paths["kill_file"])
 
-    #
-    # Returns the path to the test workspace directory.
-    #
-    def get_path_to_workspace(self):
-        return self.__workspace
+    def get_path_to_workspace(self) -> Optional[str]:
+        return None if self._workspace is None else str(self._workspace)
 
-    #
-    # Returns the path to the test workspace build directory.
-    #
-    def get_path_to_workspace_build(self):
-        if not self.__workspace:
+    def get_path_to_workspace_build(self) -> Optional[str]:
+        if self._workspace is None:
             return None
-        # Redirect path to build if reusing from a existing test directory
-        if get_config().reuse_build_from and \
-                Path(get_config().reuse_build_from).exists():
-            return get_config().reuse_build_from
-        else:
-            return os.path.join(self.__workspace, apptest_layout.test_build_dirname)
+        # Redirect to the build of another test when reusing a build
+        reuse = get_config().reuse_build_from
+        if reuse and Path(reuse).exists():
+            return reuse
+        return str(self._workspace / self.test_build_dirname)
 
-    #
-    # Returns the path to the test workspace run directory.
-    #
-    def get_path_to_workspace_run(self):
-        if not self.__workspace:
+    def get_path_to_workspace_run(self) -> Optional[str]:
+        if self._workspace is None:
             return None
-        return os.path.join(self.__workspace, apptest_layout.test_run_dirname)
+        return str(self._workspace / self.test_run_dirname)
 
-    def create_test_runarchive(self):
-        """
-        Get Run_Archive directory for test instance.
-        Create directory if it does not exist.
-        """
-        #
-        # rpath = apptest_dir/Run_Archive/id_string
-        # This path should be unique.
-        #
-        rpath = self.get_path_to_runarchive()
-        if not Path(rpath).exists():
-            os.makedirs(rpath)
+    def create_test_runarchive(self) -> str:
+        """Creates the Run_Archive directory for this run and points 'latest' at it."""
+        rpath = self._paths["runarchive"]
+        rpath.mkdir(parents=True, exist_ok=True)
 
-        #
-        # Create convenience link to latest Run_Archive dir
-        #
-        apptest_dir = self.get_path_to_test()
-        latest_lnk = os.path.join(apptest_dir, apptest_layout.test_run_archive_dirname, 'latest')
+        latest = self._paths["test"] / self.test_run_archive_dirname / "latest"
         try:
-            # Checks if link exists, then removes it
-            # Link may be broken, unlink will still work
-            if os.path.islink(latest_lnk):
-                os.unlink(latest_lnk)
-        except FileNotFoundError as e:
+            # The link may be broken, unlink still works
+            if latest.is_symlink():
+                latest.unlink()
+        except FileNotFoundError:
             oh.log_warning("Could not remove 'latest' link in Run_Archive.")
-        try_symlink(rpath, latest_lnk)
+        try_symlink(rpath, latest)
+        return str(rpath)
 
-        return rpath
-
-    def create_workspace_links(self):
-        """
-        Create convenience links from/to this workspace to associated
-        the Run_Archive directory.
-        """
-        ra_dir = self.get_path_to_runarchive()
-        ws_dir = self.get_path_to_workspace()
+    def create_workspace_links(self) -> None:
+        """Links the workspace and the Run_Archive directory to each other."""
+        ra_dir = self._paths["runarchive"]
+        ws_dir = self._workspace
         build_dir = self.get_path_to_workspace_build()
         run_dir = self.get_path_to_workspace_run()
 
-        try_symlink(ra_dir, os.path.join(ws_dir, apptest_layout.test_run_archive_dirname))
-        # if reusing a build, and the build directory doesn't exist
-        # if it does exist, it's probably set to the current test, and we can ignore it
-        if get_config().reuse_build_from and \
-                Path(get_config().reuse_build_from).exists() and \
-                not Path(ws_dir, apptest_layout.test_build_dirname).exists():
-            # If re-using a build, also create a sym-link to the source build in the workspace
-            try_symlink(get_config().reuse_build_from, os.path.join(ws_dir, apptest_layout.test_build_dirname))
-        try_symlink(build_dir, os.path.join(ra_dir, apptest_layout.test_build_dirname))
-        try_symlink(run_dir, os.path.join(ra_dir, apptest_layout.test_run_dirname))
+        try_symlink(ra_dir, ws_dir / self.test_run_archive_dirname)
 
-    def create_test_workspace(self, path_to_workspace):
-        """
-        Create temporary workspace for apptest instance if it does not exist.
-        """
-        # Create workspace dir
-        wspace_dir = Path(path_to_workspace, self.__appname, self.__testname, self.__testid)
+        # When reusing a build, link the workspace to it. If the workspace already has a
+        # build directory it is the current test's own, so leave it alone.
+        reuse = get_config().reuse_build_from
+        ws_build = ws_dir / self.test_build_dirname
+        if reuse and Path(reuse).exists() and not ws_build.exists():
+            try_symlink(reuse, ws_build)
+        try_symlink(build_dir, ra_dir / self.test_build_dirname)
+        try_symlink(run_dir, ra_dir / self.test_run_dirname)
+
+    def create_test_workspace(self, path_to_workspace) -> str:
+        """Creates the workspace for this run. The build directory is made later by copying the source."""
+        wspace_dir = Path(
+            path_to_workspace, self._appname, self._testname, self._testid
+        )
         wspace_dir.mkdir(parents=True, exist_ok=True)
+        (wspace_dir / self.test_run_dirname).mkdir(exist_ok=True)
 
-        # Do not create the build directory. We use shutil.copytree() to create it by
-        # copying the application source directory.
-
-        # Create run directory
-        run_dir = Path(wspace_dir, apptest_layout.test_run_dirname)
-        run_dir.mkdir(parents=False, exist_ok=True)
-
-        self.__workspace = str(wspace_dir)
+        self._workspace = wspace_dir
         self.create_workspace_links()
-
-        return self.__workspace
-
-    # Returns the path to kill file
-    def get_path_to_kill_file(self):
-        return self.__apptest_layout['kill_file']
-
-    #
-    # Sets the application and test directory structure.
-    #
-    def __setApplicationTestLayout(self):
-        # Initialize template substitutions dictionary
-        subs = dict(pdir=self.__applications_root,
-                    app=self.__appname,
-                    test=self.__testname,
-                    id=self.__testid)
-
-        # Create __apptest_layout by applying substitutions to the directory structure template
-        for (key, val_template) in apptest_layout.directory_structure_template.items():
-            path_template = Template(val_template)
-            self.__apptest_layout[key] = path_template.substitute(subs)
+        return str(wspace_dir)
 
 
-def get_path_to_logfile_from_scriptdir(scriptdir_path,unique_id): 
-    """ Returns the path to the subtest logfile when given the fully qualified Scripts directory path.
+def get_path_to_logfile_from_scriptdir(scriptdir_path, unique_id) -> str:
+    """Returns the path of the logfile of a run, given the Scripts directory of its test.
 
-    The path to the Scripts directory must exist, or the exception FileNotFoundError will be raised.
-    If the path to the Scripts directory is illformed, then we exit with failure.
-
-    Parameters
-    ----------
-    scriptdir_path : str
-        The fully qualified path to a Script directory.
-
-    unique_id : str
-        The unique id for the subtest iteration.
-
-    Returns
-    -------
-    str 
-        The fully qualified path to the subtest logfile.
+    Raises FileNotFoundError if the Scripts directory does not exist, and exits if it is
+    not of the form <apps_root>/<app>/<test>/Scripts.
     """
-
-    # Get the parts of the path to the Scripts directory.
     scriptdir = Path(scriptdir_path).resolve(strict=True)
-    num_parent_dirs = len(scriptdir.parents)
-    if num_parent_dirs < 3:
-        message = f'The scripts directory {scriptdir} is ill-formed. It has less than 3 parent directories.'
-        sys.exit(message)
+    if len(scriptdir.parents) < 3:
+        sys.exit(
+            f"The scripts directory {scriptdir} is ill-formed. It has less than 3 parent directories."
+        )
 
-    test = scriptdir.parents[0].name
-    app = scriptdir.parents[1].name
-    apps_root = str(scriptdir.parents[2])
-
-    # We now form the path to the subtest logfile. We use the apptest_layout.directory_structure_template['logfile']
-    # dictionary entry with string substitution to form the path,
-    key = 'logfile'
-
-    logfile_val = copy.deepcopy(apptest_layout.directory_structure_template[key])
-
-    subs = dict(pdir=apps_root,
-                app=app,
-                test=test,
-                id=unique_id)
-
-    logfile_template = Template(logfile_val)
-
-    path_to_logfile = logfile_template.substitute(subs)
-
-    return path_to_logfile
+    return str(
+        scriptdir.parent
+        / AppTestLayout.test_run_archive_dirname
+        / str(unique_id)
+        / AppTestLayout.test_logfile_dirname
+        / AppTestLayout.app_logger_filename
+    )
