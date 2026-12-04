@@ -6,6 +6,7 @@ from oth import __version__
 from oth.config import init_config
 from oth.libraries.output_hub import oh
 
+from .checkout import checkout
 from .create import create
 from .info import info
 from .run import run
@@ -35,6 +36,19 @@ def add_run_selection_arguments(parser: ap.ArgumentParser) -> None:
         "--application", type=str, default=None, help="show only this application"
     )
     parser.add_argument("--test", type=str, default=None, help="show only this test")
+
+
+def max_resubmit(value: str) -> int:
+    """An argparse type for a count of resubmissions, where -1 means no limit."""
+    try:
+        count = int(value)
+    except ValueError:
+        count = -2
+    if count < -1:
+        raise ap.ArgumentTypeError(
+            f"invalid count {value!r}, expected 0, a positive number, or -1"
+        )
+    return count
 
 
 def main() -> None:
@@ -97,6 +111,28 @@ def main() -> None:
         help="test scheduler",
     )
 
+    # checkout subparser
+    checkout_parser: ap.ArgumentParser = sub_parsers.add_parser(
+        "checkout",
+        help="clone the repositories of the applications in the input file",
+        formatter_class=ap.ArgumentDefaultsHelpFormatter,
+    )
+    checkout_parser.add_argument(
+        "-i",
+        "--input-file",
+        default="rgt.input",
+        type=str,
+        required=False,
+        help="input file",
+    )
+    checkout_parser.add_argument(
+        "--app-filter",
+        default=[],
+        type=comma_separated_items,
+        required=False,
+        help="comma-separated list of regular expressions or strings used to select specific applications from the provided input file",
+    )
+
     # info subparser
     info_parser: ap.ArgumentParser = sub_parsers.add_parser(
         "info",
@@ -138,13 +174,10 @@ def main() -> None:
         help="test output method",
     )
     run_parser.add_argument(
-        "-m",
-        "--mode",
-        nargs="+",
-        default=["use_input_file"],
-        choices=("checkout", "start", "stop"),
-        required=False,
-        help="perform checkout, start, or stop on application tests listed in the input file",
+        "--max-resubmit",
+        default=0,
+        type=max_resubmit,
+        help="how many times a test may resubmit itself; 0 for none, -1 for no limit",
     )
     run_parser.add_argument(
         "-sb",
@@ -216,7 +249,10 @@ def main() -> None:
     add_run_selection_arguments(update_parser)
 
     # parse args
-    args: ap.Namespace = arg_parser.parse_args()
+    args, unknown = arg_parser.parse_known_args()
+    if unknown:
+        sub_parser = sub_parsers.choices.get(args.subcommand, arg_parser)
+        sub_parser.error("unrecognized arguments: {}".format(" ".join(unknown)))
     # additional args validation
     if args.subcommand in ("status", "update") and args.start < args.end:
         (status_parser if args.subcommand == "status" else update_parser).error(
@@ -245,7 +281,9 @@ def main() -> None:
     oh.log_info(f"Using machine config: {args.config_file}")
 
     # branch to sub-command
-    if args.subcommand == "create":
+    if args.subcommand == "checkout":
+        checkout(args)
+    elif args.subcommand == "create":
         create(args)
     elif args.subcommand == "info":
         info(args)
@@ -258,7 +296,7 @@ def main() -> None:
     else:
         # TODO: remove when >= Python 3.7 because we can add required=True to add_subparsers
         raise ValueError(
-            "you must specify a valid subcommand - options: (create, info, run, status, update)"
+            "you must specify a valid subcommand - options: (checkout, create, info, run, status, update)"
         )
 
     oh.log_info("ending harness")

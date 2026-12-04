@@ -93,8 +93,9 @@ cp $WORK_DIR/* $RESULTS_DIR
 # Check the final results.
 {{check_run}}
 
-# Uncomment this if you want the test to resubmit
-#test_harness_driver.py -r {{max_submissions}} ;;
+# {{max_submissions}} is how many more times this test may resubmit itself, as
+# given by othctl run --max-resubmit (-1 for no limit). Resubmitting is up to
+# the test, for example by running othctl run again with one less.
 """
 
 EXAMPLE_TEST_INPUT: str = """

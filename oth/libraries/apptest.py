@@ -17,11 +17,9 @@ from pathlib import Path
 # NCCS Test Harness Package Imports
 from oth.config import get_config
 from oth.libraries.output_hub import oh
-from oth.libraries.harness_internal_config import harness_modes
 from oth.libraries.base_apptest import base_apptest
 from oth.libraries.base_apptest import BaseApptestError
 from oth.libraries.layout_of_apps_directory import apptest_layout
-from oth.libraries.repositories import create_repository, get_type_of_repository
 
 #
 # Inherits "apptest_layout".
@@ -64,70 +62,30 @@ class subtest(base_apptest, apptest_layout):
     #                                                                 @
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
 
-    def doTasks(self,
-                tasks=None,
-                test_checkout_lock=None,
-                stdout_stderr=None,
-                separate_build_stdio=False,
-                reuse_first_build=False,
-                reuse_build_from_id=None):
-        """
-        :param list_of_string my_tasks: A list of the strings
-                                        where each element is an application
-                                        harness task to be preformed on this app/test
-        """
+    def start(self,
+              stdout_stderr=None,
+              separate_build_stdio=False,
+              reuse_first_build=False,
+              reuse_build_from_id=None,
+              max_resubmit=0):
+        """Builds and submits this test. Returns 1 when that fails."""
+        oh.log_info(f"In {self.getNameOfApplication()} {self.getNameOfSubtest()} starting the test")
 
-        if tasks != None:
-            tasks = copy.deepcopy(tasks)
+        if not self.check_paths():
+            oh.log_error("Could not find all required paths.")
+            message = "Could not find all required paths on the file system for application {app1}, test {test1}.".format(app1=self.getNameOfApplication(),
+                                                                                                                        test1=self.getNameOfSubtest())
+            oh.log_error(message)
+            return 1
 
-        message = "In {app1}  {test1} doing {task1}".format(app1=self.getNameOfApplication(),
-                                                                test1=self.getNameOfSubtest(),
-                                                                task1=tasks)
-        oh.log_info(message)
-
-        for harness_task in tasks:
-            if harness_task == harness_modes.checkout:
-                if test_checkout_lock:
-                    test_checkout_lock.acquire()
-
-                repository_type = get_type_of_repository()
-                name_of_application = self.getNameOfApplication()
-
-                my_repository = create_repository(repository_type, name_of_application)
-
-                oh.log_info("Start of cloning repository")
-                destination = Path(self.getLocalPathToTests())
-
-                exit_code = my_repository.clone(destination)
-
-                oh.log_info("End of cloning repository")
-
-                if test_checkout_lock:
-                    test_checkout_lock.release()
-
-                if exit_code:
-                    return 1
-
-            else:
-                if not self.check_paths():
-                    oh.log_error(f"Aborting task {harness_task}. Could not find all required paths.")
-                    message = "Could not find all required paths on the file system for application {app1}, test {test1}.".format(app1=self.getNameOfApplication(),
-                                                                                                                                test1=self.getNameOfSubtest())
-                    return 1
-                if harness_task == harness_modes.starttest:
-                    message = "Start of starting test."
-                    oh.log_info(message)
-
-                    exit_code = self._start_test(stdout_stderr, separate_build_stdio=separate_build_stdio, reuse_first_build=reuse_first_build, reuse_build_from_id=reuse_build_from_id)
-
-                    message = "End of starting test"
-                    oh.log_info(message)
-
-                    if exit_code:
-                        return 1
-
-                elif harness_task == harness_modes.stoptest:
-                    self._stop_test()
+        oh.log_info("Start of starting test.")
+        exit_code = self._start_test(stdout_stderr,
+                                     separate_build_stdio=separate_build_stdio,
+                                     reuse_first_build=reuse_first_build,
+                                     reuse_build_from_id=reuse_build_from_id,
+                                     max_resubmit=max_resubmit)
+        oh.log_info("End of starting test")
+        return 1 if exit_code else 0
 
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     #                                                                 @
@@ -145,7 +103,8 @@ class subtest(base_apptest, apptest_layout):
                     stdout_stderr,
                     separate_build_stdio=False,
                     reuse_first_build=False,
-                    reuse_build_from_id=None):
+                    reuse_build_from_id=None,
+                    max_resubmit=0):
 
         # If the file kill file exits then remove it.
         pathtokillfile = self.get_path_to_kill_file()
@@ -184,19 +143,12 @@ class subtest(base_apptest, apptest_layout):
         # This will automatically build & submit
         exit_status = run_test(self.getNameOfApplication(),
                                self.getNameOfSubtest(),
-                               separate_build_stdio=separate_build_stdio)
+                               separate_build_stdio=separate_build_stdio,
+                               max_resubmit=max_resubmit)
         if exit_status > 0:
             oh.log_critical(f"Starting the test has failed with exit value {exit_status}.")
             return 1
         oh.log_info("The test has been started sucessfully.")
-
-    def _stop_test(self):
-        pathtokillfile = self.get_path_to_kill_file()
-        with open(pathtokillfile,"w") as kill_file:
-            kill_file.write("")
-
-        message =  "The kill file '{filename}' has been created.\n".format(filename=pathtokillfile)
-        oh.log_info(message)
 
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     #                                                                 @
@@ -217,19 +169,19 @@ class ApptestImproperInstantiationError(BaseApptestError):
     def message(self):
         return self.__message
 
-def do_application_tasks(app_test,
-                         tasks,
-                         stdout_stderr,
-                         separate_build_stdio=False,
-                         reuse_first_build=False,
-                         reuse_build_from_id=None):
-    oh.print(f"Starting tasks for {app_test.getNameOfApplication()}.{app_test.getNameOfSubtest()}: {tasks}")
+def start_application_test(app_test,
+                           stdout_stderr,
+                           separate_build_stdio=False,
+                           reuse_first_build=False,
+                           reuse_build_from_id=None,
+                           max_resubmit=0):
+    oh.print(f"Starting {app_test.getNameOfApplication()}.{app_test.getNameOfSubtest()}.")
 
     # Non-zero exit status is failure
-    if app_test.doTasks(tasks=tasks,
-                        stdout_stderr=stdout_stderr,
-                        separate_build_stdio=separate_build_stdio,
-                        reuse_first_build=reuse_first_build,
-                        reuse_build_from_id=reuse_build_from_id):
+    if app_test.start(stdout_stderr=stdout_stderr,
+                      separate_build_stdio=separate_build_stdio,
+                      reuse_first_build=reuse_first_build,
+                      reuse_build_from_id=reuse_build_from_id,
+                      max_resubmit=max_resubmit):
         return False
     return True

@@ -22,6 +22,8 @@ LOG_FORMAT: str = (
     "%(asctime)s.%(msecs)03d | %(levelname)-8s | "
     "%(module_name)s:%(funcName)s:%(lineno)d - %(message)s"
 )
+# In files the message starts on its own line so that messages line up.
+FILE_LOG_FORMAT: str = LOG_FORMAT.replace(" - %(message)s", " >>>\n  %(message)s")
 DATE_FORMAT: str = "%Y-%m-%d %H:%M:%S"
 
 _GREEN, _CYAN, _RESET = "\033[32m", "\033[36m", "\033[0m"
@@ -66,8 +68,12 @@ def level_name(level: int) -> str:
 
 
 class Formatter(py_l.Formatter):
-    def __init__(self, colorize: bool = False):
-        super().__init__(COLOR_LOG_FORMAT if colorize else LOG_FORMAT, DATE_FORMAT)
+    def __init__(self, colorize: bool = False, to_file: bool = False):
+        if colorize:
+            log_format = COLOR_LOG_FORMAT
+        else:
+            log_format = FILE_LOG_FORMAT if to_file else LOG_FORMAT
+        super().__init__(log_format, DATE_FORMAT)
 
     def format(self, record: py_l.LogRecord) -> str:
         # records that did not come through Logger._log
@@ -168,7 +174,7 @@ class Logger:
         path.parent.mkdir(parents=True, exist_ok=True)
         handler = py_l.FileHandler(str(path), encoding=FILE_ENCODING)
         handler.setLevel(level)
-        handler.setFormatter(Formatter())
+        handler.setFormatter(Formatter(to_file=True))
         self._logger.addHandler(handler)
         return handler
 

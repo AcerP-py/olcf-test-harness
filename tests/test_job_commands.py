@@ -28,6 +28,7 @@ def job_environment(monkeypatch, tmp_path) -> None:
     for name, value in {
         "OTHCTL_USE_CONFIG_FILE": "0",
         "OTHCTL_SCHEDULER_TYPE": "slurm",
+        "OTHCTL_PATH_TO_TESTS": str(tmp_path / "tests"),
         "OTHCTL_DB_SQLITE_ENABLE": "1",
         "OTHCTL_DB_SQLITE_PATH": str(tmp_path / "oth.sqlite"),
         "OTHCTL_DB_TF_ENABLE": "0",
@@ -48,6 +49,7 @@ def test_prefix_names_interpreter_databases_and_scheduler(
     prefix = job_commands.command_prefix(cfg)
     assert prefix.endswith(sys.executable)
     assert str(cfg.harness_dir) in prefix
+    assert f"OTHCTL_PATH_TO_TESTS={cfg.path_to_tests}" in prefix
     assert "OTHCTL_SCHEDULER_TYPE=slurm" in prefix
     assert "OTHCTL_DB_TF_ENABLE=1" in prefix
     assert f"OTHCTL_DB_TF_PATH={tmp_path / 'tf'}" in prefix
@@ -65,7 +67,10 @@ def test_prefix_passes_the_config_file_by_absolute_path(tmp_path, monkeypatch) -
     config_file.write_text("[settings]\nscheduler_type = slurm\n")
     monkeypatch.chdir(tmp_path)
     cfg = OthctlRuntimeConfig(
-        environ={"OTHCTL_DB_SQLITE_PATH": str(tmp_path / "oth.sqlite")},
+        environ={
+            "OTHCTL_PATH_TO_TESTS": str(tmp_path / "tests"),
+            "OTHCTL_DB_SQLITE_PATH": str(tmp_path / "oth.sqlite"),
+        },
         config_file="machine.ini",
     )
     prefix = job_commands.command_prefix(cfg)
@@ -82,19 +87,23 @@ def test_job_command_text_has_no_backslashes(make_config) -> None:
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 @pytest.mark.parametrize(
-    "arguments, state, details",
+    "previous, arguments, state, details",
     [
-        ("0", "COMPLETED", '{"exit_code": 0}'),
-        ("3", "FAILED", '{"exit_code": 3}'),
-        ("", "COMPLETED", '{"exit_code": null}'),
-        ("oops", "FAILED", '{"exit_code": null}'),
+        ("true", "0", "COMPLETED", '{"exit_code": 0}'),
+        ("true", "3", "FAILED", '{"exit_code": 3}'),
+        # without an argument the status of the previous command is used
+        ("true", "", "COMPLETED", '{"exit_code": 0}'),
+        ("(exit 4)", "", "FAILED", '{"exit_code": 4}'),
+        ("true", "oops", "FAILED", '{"exit_code": null}'),
     ],
 )
-def test_log_execute_end_function(arguments: str, state: str, details: str) -> None:
+def test_log_execute_end_function(
+    previous: str, arguments: str, state: str, details: str
+) -> None:
     # printf stands in for the interpreter: it shows the arguments of the event
     function = job_commands.log_execute_end(RUN_ID, "printf '%s\\n'")
     output = subprocess.check_output(
-        ["bash", "-c", f"{function} {arguments}"], universal_newlines=True
+        ["bash", "-c", f"{previous}\n{function} {arguments}"], universal_newlines=True
     )
     lines: List[str] = output.splitlines()
     # With no argument the function is called once by the rendered text itself

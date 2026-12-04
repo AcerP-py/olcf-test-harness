@@ -11,7 +11,6 @@ def run(args: ap.Namespace) -> None:
     oh.log_info("reading the harness input file")
     input_file = oth_input_file(
         inputfilename=args.input_file,
-        runmodecmd=args.mode,
         app_filter=args.app_filter,
         test_filter=args.test_filter,
     )
@@ -27,6 +26,7 @@ def run(args: ap.Namespace) -> None:
         args.separate_build_stdio,
         args.reuse_first_build,
         args.reuse_build_from_id,
+        max_resubmit=args.max_resubmit,
         shuffle=args.shuffle,
     )
     oh.log_info(f"created an instance of the harness: {oth}")

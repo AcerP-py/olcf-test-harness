@@ -57,10 +57,6 @@ class base_apptest(object):
     def getNameOfSubtest(self):
         return self.__testName
 
-    @abc.abstractmethod
-    def doTasks(self,myTasks,myTestCheckoutLock):
-        return
-
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     #                                                                 @
     # End of public methods.                                          @
@@ -77,10 +73,6 @@ class base_apptest(object):
 
     @abc.abstractmethod
     def _start_test(self):
-        return
-
-    @abc.abstractmethod
-    def _stop_test(self):
         return
 
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@

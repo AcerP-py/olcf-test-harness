@@ -1,7 +1,7 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Generator, List, Optional, Tuple, Union
 from uuid import UUID
@@ -22,8 +22,26 @@ from .schema import (
     _to_event_state,
     _to_uuid,
     sort_events,
-    to_utc_rfc3339_str,
 )
+
+_EPOCH: datetime = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_MICROSECOND: timedelta = timedelta(microseconds=1)
+
+
+def _to_micros(value: datetime) -> int:
+    """Microseconds since the Unix epoch. Integer arithmetic, because going
+    through a float timestamp can lose a microsecond."""
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("naive datetime has no timezone information")
+    return (value.astimezone(timezone.utc) - _EPOCH) // _MICROSECOND
+
+
+def _from_micros(value: int) -> datetime:
+    return _EPOCH + timedelta(microseconds=value)
+
+
+def _blob(run_id: Union[UUID, str]) -> bytes:
+    return _to_uuid(run_id).bytes
 
 
 class SQLiteDatabase(DatabaseBackend):
@@ -46,8 +64,8 @@ class SQLiteDatabase(DatabaseBackend):
 
     _SCHEMA: str = """
 CREATE TABLE IF NOT EXISTS runs (
-    run_id              TEXT PRIMARY KEY,
-    occurred_at         TEXT NOT NULL,
+    run_id              BLOB PRIMARY KEY CHECK (length(run_id) = 16),
+    occurred_at         INTEGER NOT NULL,
     application         TEXT NOT NULL,
     test                TEXT NOT NULL,
     path_to_application TEXT NOT NULL,
@@ -56,15 +74,15 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 
 CREATE TABLE IF NOT EXISTS events (
-    run_id      TEXT NOT NULL,
+    run_id      BLOB NOT NULL,
     name        TEXT NOT NULL CHECK (
         name IN ('BUILD', 'SUBMIT', 'EXECUTE', 'CHECK')
     ),
     state       TEXT NOT NULL CHECK (
         state IN ('STARTED', 'COMPLETED', 'FAILED')
     ),
-    occurred_at TEXT NOT NULL,
-    details      TEXT CHECK (
+    occurred_at INTEGER NOT NULL,
+    details     TEXT CHECK (
         details IS NULL OR json_valid(details)
     ),
 
@@ -73,11 +91,11 @@ CREATE TABLE IF NOT EXISTS events (
     FOREIGN KEY (run_id)
         REFERENCES runs(run_id)
         ON DELETE CASCADE
-);
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS metrics (
-    run_id      TEXT PRIMARY KEY,
-    occurred_at TEXT NOT NULL,
+    run_id      BLOB PRIMARY KEY,
+    occurred_at INTEGER NOT NULL,
     metrics     TEXT NOT NULL CHECK (
         json_valid(metrics)
     ),
@@ -87,16 +105,46 @@ CREATE TABLE IF NOT EXISTS metrics (
         ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_events_occurred_at
-    ON events(occurred_at);
+CREATE INDEX IF NOT EXISTS idx_runs_occurred_at
+    ON runs(occurred_at DESC, run_id DESC);
 
-CREATE INDEX IF NOT EXISTS idx_events_submit_completed_job_id
-    ON events(json_extract(details, '$.job_id'))
-    WHERE name = 'SUBMIT' AND state = 'COMPLETED';
+CREATE INDEX IF NOT EXISTS idx_runs_application_test_occurred_at
+    ON runs(application, test, occurred_at DESC, run_id DESC);
 
-CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
-    ON metrics(occurred_at);
-"""
+-- Readable forms for use from the sqlite3 shell. The tables store run_id as 16
+-- bytes and times as integer microseconds since the Unix epoch, UTC.
+CREATE VIEW IF NOT EXISTS v_runs AS
+SELECT
+    {uuid} AS run_id,
+    {time} AS occurred_at,
+    application, test, path_to_application, path_to_run, scheduler
+FROM runs;
+
+CREATE VIEW IF NOT EXISTS v_events AS
+SELECT
+    {uuid} AS run_id,
+    name, state,
+    {time} AS occurred_at,
+    details
+FROM events;
+
+CREATE VIEW IF NOT EXISTS v_metrics AS
+SELECT
+    {uuid} AS run_id,
+    {time} AS occurred_at,
+    metrics
+FROM metrics;
+""".format(
+        uuid=(
+            "lower(substr(hex(run_id), 1, 8) || '-' || substr(hex(run_id), 9, 4)"
+            " || '-' || substr(hex(run_id), 13, 4) || '-' || substr(hex(run_id), 17, 4)"
+            " || '-' || substr(hex(run_id), 21))"
+        ),
+        time=(
+            "strftime('%Y-%m-%dT%H:%M:%S', occurred_at / 1000000, 'unixepoch')"
+            " || printf('.%06dZ', occurred_at % 1000000)"
+        ),
+    )
 
     # ------------------------------------------------------------------ setup
 
@@ -164,12 +212,14 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
         return None if text is None else json.loads(text)
 
     @staticmethod
-    def _require_run(conn: sqlite3.Connection, run_id: str) -> None:
+    def _require_run(conn: sqlite3.Connection, run_id: Union[UUID, str]) -> None:
         if (
-            conn.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            conn.execute(
+                "SELECT 1 FROM runs WHERE run_id = ?", (_blob(run_id),)
+            ).fetchone()
             is None
         ):
-            raise DatabaseRunNotFoundError(run_id)
+            raise DatabaseRunNotFoundError(str(_to_uuid(run_id)))
 
     @staticmethod
     def _insert(
@@ -196,8 +246,8 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
                 "path_to_application, path_to_run, scheduler) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
-                    record["run_id"],
-                    record["occurred_at"],
+                    _blob(run.run_id),
+                    _to_micros(run.occurred_at),
                     record["application"],
                     record["test"],
                     record["path_to_application"],
@@ -213,16 +263,16 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
         record: dict = event.as_dict()
 
         with self._transaction() as conn:
-            self._require_run(conn, record["run_id"])
+            self._require_run(conn, event.run_id)
             self._insert(
                 conn,
                 "INSERT INTO events (run_id, name, state, occurred_at, details) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (
-                    record["run_id"],
+                    _blob(event.run_id),
                     record["name"],
                     record["state"],
-                    record["occurred_at"],
+                    _to_micros(event.occurred_at),
                     None
                     if record["details"] is None
                     else json.dumps(record["details"]),
@@ -239,13 +289,13 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
         record: dict = metrics.as_dict()
 
         with self._transaction() as conn:
-            self._require_run(conn, record["run_id"])
+            self._require_run(conn, metrics.run_id)
             self._insert(
                 conn,
                 "INSERT INTO metrics (run_id, occurred_at, metrics) VALUES (?, ?, ?)",
                 (
-                    record["run_id"],
-                    record["occurred_at"],
+                    _blob(metrics.run_id),
+                    _to_micros(metrics.occurred_at),
                     json.dumps(record["metrics"]),
                 ),
                 metrics.as_json(),
@@ -261,7 +311,7 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
         rows: list = self._fetch(
             "SELECT occurred_at, application, test, path_to_application, "
             "path_to_run, scheduler FROM runs WHERE run_id = ?",
-            (str(_to_uuid(run_id)),),
+            (_blob(run_id),),
         )
         if not rows:
             return None
@@ -272,7 +322,7 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
             path_app,
             path_run,
             run_id=run_id,
-            occurred_at=occurred_at,
+            occurred_at=_from_micros(occurred_at),
             scheduler=scheduler,
         )
 
@@ -287,12 +337,11 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
         conditions: List[str] = []
         params: list = []
         if start is not None:
-            # Timestamps are stored in one fixed-width format, so text order is time order
             conditions.append("occurred_at >= ?")
-            params.append(to_utc_rfc3339_str(start))
+            params.append(_to_micros(start))
         if end is not None:
             conditions.append("occurred_at <= ?")
-            params.append(to_utc_rfc3339_str(end))
+            params.append(_to_micros(end))
         if application is not None:
             conditions.append("application = ?")
             params.append(application)
@@ -317,8 +366,8 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
                 test=test_,
                 path_to_application=path_app,
                 path_to_run=path_run,
-                run_id=run_id,
-                occurred_at=occurred_at,
+                run_id=UUID(bytes=run_id),
+                occurred_at=_from_micros(occurred_at),
                 scheduler=scheduler,
             )
             for (
@@ -348,7 +397,7 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
         rows: list = self._fetch(
             "SELECT occurred_at, details FROM events "
             "WHERE run_id = ? AND name = ? AND state = ?",
-            (str(_to_uuid(run_id)), name.value, state.value),
+            (_blob(run_id), name.value, state.value),
         )
         if not rows:
             return None
@@ -356,21 +405,21 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
             run_id,
             name,
             state,
-            occurred_at=rows[0][0],
+            occurred_at=_from_micros(rows[0][0]),
             details=self._load_details(rows[0][1]),
         )
 
     def get_events(self, run_id: Union[UUID, str]) -> List[Event]:
         rows: list = self._fetch(
             "SELECT name, state, occurred_at, details FROM events WHERE run_id = ?",
-            (str(_to_uuid(run_id)),),
+            (_blob(run_id),),
         )
         events = sort_events(
             Event(
                 run_id,
                 EventName(name),
                 EventState(state),
-                occurred_at=occurred_at,
+                occurred_at=_from_micros(occurred_at),
                 details=self._load_details(details),
             )
             for name, state, occurred_at, details in rows
@@ -383,8 +432,10 @@ CREATE INDEX IF NOT EXISTS idx_metrics_occurred_at
     def get_metrics(self, run_id: Union[UUID, str]) -> Optional[Metrics]:
         rows: list = self._fetch(
             "SELECT occurred_at, metrics FROM metrics WHERE run_id = ?",
-            (str(_to_uuid(run_id)),),
+            (_blob(run_id),),
         )
         if not rows:
             return None
-        return Metrics(run_id, json.loads(rows[0][1]), occurred_at=rows[0][0])
+        return Metrics(
+            run_id, json.loads(rows[0][1]), occurred_at=_from_micros(rows[0][0])
+        )

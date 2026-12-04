@@ -9,6 +9,7 @@ from oth.libraries.output_hub import oh
 BASE_SETTINGS: Dict[str, str] = {
     "OTHCTL_MACHINE": "minimal_machine",
     "OTHCTL_SCHEDULER_TYPE": "slurm",
+    "OTHCTL_PATH_TO_TESTS": "/tmp/oth-tests",
     # keeps tests from reading a machine config file such as master.ini
     "OTHCTL_USE_CONFIG_FILE": "0",
     # SQLite is the default local database; make_config supplies its path

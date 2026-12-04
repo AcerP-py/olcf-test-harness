@@ -122,7 +122,7 @@ class OthctlRuntimeConfig:
         self.project_id = get("OTHCTL_PROJECT_ID")
         self.acct_id = get("OTHCTL_ACCT_ID")
         self.path_to_sspace = get("OTHCTL_PATH_TO_SSPACE")
-        self.path_to_tests = get("OTHCTL_PATH_TO_TESTS")
+        self.path_to_tests = get("OTHCTL_PATH_TO_TESTS", required=True)
         self.system_log_tag = get("OTHCTL_SYSTEM_LOG_TAG")
         self.lsf_submit_as_stdin = get(
             "OTHCTL_LSF_SUBMIT_AS_STDIN", default="0", regex=r"^[0-1]$"
@@ -139,14 +139,15 @@ class OthctlRuntimeConfig:
         # Database settings
         self.db_tf_enable = get("OTHCTL_DB_TF_ENABLE", default="0", regex=r"^[0-1]$")
         self.db_tf_path = get(
-            "OTHCTL_DB_TF_PATH", default=str(Path(self.harness_dir, "tf.db"))
+            "OTHCTL_DB_TF_PATH", default=str(Path(self.path_to_tests or "", "tf.db"))
         )
 
         self.db_sqlite_enable = get(
             "OTHCTL_DB_SQLITE_ENABLE", default="1", regex=r"^[0-1]$"
         )
         self.db_sqlite_path = get(
-            "OTHCTL_DB_SQLITE_PATH", default=str(Path(self.harness_dir, "sqlite.db"))
+            "OTHCTL_DB_SQLITE_PATH",
+            default=str(Path(self.path_to_tests or "", "sqlite.db")),
         )
 
         # At least one local backend is required

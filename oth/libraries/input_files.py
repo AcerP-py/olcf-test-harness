@@ -1,10 +1,7 @@
-import os
 import re
-from pathlib import Path
 
 # My harness package imports
 from oth.config import get_config
-from oth.libraries.harness_internal_config import harness_modes
 from oth.libraries.output_hub import oh
 
 
@@ -12,20 +9,16 @@ class oth_input_file:
     # These are the keywords in the input file.
     test_entry = "test"
     include_entry = "include"
-    path_to_test_entry = "path_to_tests"
     comment_line_entry = "#"
-    harness_task_entry = "harness_task"
 
     def __init__(
         self,
         inputfilename="rgt.input",
-        runmodecmd=None,
         app_filter=None,
         test_filter=None,
     ):
 
         self.__tests = []
-        self.__harness_task = []
         self.__path_to_tests = get_config().path_to_tests
         self.__inputFileName = inputfilename
 
@@ -39,35 +32,6 @@ class oth_input_file:
             raise ValueError(
                 "Path_to_tests was not set by OTHCTL_PATH_TO_TESTS or Path_to_tests in the input file."
             )
-
-        # If a CLI task was input use that instead
-        if "use_input_file" not in runmodecmd:
-            oh.log_info("Discarding tasks in inputfile since CLI mode was provided")
-            oh.log_debug(f"runmodecmd = {runmodecmd}")
-            for modetask in runmodecmd:
-                if modetask == "checkout":
-                    runmodetask = harness_modes.checkout
-                elif modetask == "start":
-                    runmodetask = harness_modes.starttest
-                elif modetask == "stop":
-                    runmodetask = harness_modes.stoptest
-                else:
-                    raise ValueError(
-                        f"Found invalid task in the command line: {modetask}"
-                    )
-
-                # Append task to this harness instance
-                if runmodetask is not None:
-                    self.__harness_task.append(runmodetask)
-
-                # Clear mode to avoid duplicate
-                runmodetask = None
-
-        sorted_tasks = harness_modes.reorderTaskList(self.__harness_task)
-        self.__harness_task = sorted_tasks
-
-        if self.__harness_task == []:
-            raise ValueError("No valid tasks found in the inputfile or the CLI")
 
     def __read_file(self, input_file, app_filter=None, test_filter=None):
         with open(input_file) as ifile_obj:
@@ -114,16 +78,14 @@ class oth_input_file:
                     nm_iters = int(words[4])
                 include_test = True
                 # if app_filter is provided and the app is not in the selection, drop it
-                if app_filter and not any(
-                    re.search(patt, app) for patt in app_filter.split(",")
-                ):
+                if app_filter and not any(re.search(patt, app) for patt in app_filter):
                     oh.log_debug(
                         f"Dropping app.subtest {app}.{subtest} due to runtests.py --app-filter argument."
                     )
                     include_test = False
                 # if test_filter is provided and the test is not in the selection, drop it
                 if test_filter and not any(
-                    re.search(patt, subtest) for patt in test_filter.split(",")
+                    re.search(patt, subtest) for patt in test_filter
                 ):
                     oh.log_debug(
                         f"Dropping app.subtest {app}.{subtest} due to runtests.py --test-filter argument."
@@ -134,34 +96,6 @@ class oth_input_file:
                     # Add nm_iters parallel copies of the same test
                     for _i in range(nm_iters):
                         self.__tests.append([app, subtest])
-            elif firstword == oth_input_file.path_to_test_entry:
-                if len(words) == 3:
-                    # Validate Path_to_tests here:
-                    test_path = os.path.expanduser(words[2])
-                    test_path = os.path.expandvars(test_path)
-                    oh.log_debug(
-                        f"Validating if {test_path} (set via Path_to_tests) exists."
-                    )
-                    if self.__path_to_tests:
-                        oh.log_warning(
-                            f"Path_to_tests already set, ignoring Path_to_tests = {test_path}."
-                        )
-                    elif Path(test_path).exists():
-                        self.__path_to_tests = test_path
-                    else:
-                        raise ValueError("Invalid path_to_test")
-                else:
-                    raise ValueError(f"Invalid number of words in path line: {tmpline}")
-            elif firstword == oth_input_file.harness_task_entry:
-                if len(words) == 3:
-                    if words[2] in harness_modes.valid_modes:
-                        self.__harness_task.append(words[2])
-                    else:
-                        raise ValueError(
-                            f"Invalid harness task supplied in input file: {tmpline.strip()}. Valid tasks: {','.join(harness_modes.valid_modes)}"
-                        )
-                else:
-                    raise ValueError(f"Invalid number of words in task line: {tmpline}")
             elif firstword == oth_input_file.include_entry:
                 if len(words) == 2:
                     self.__read_file(words[1])
@@ -174,9 +108,6 @@ class oth_input_file:
 
     def __is_comment_line(self, word):
         return word[0] == oth_input_file.comment_line_entry
-
-    def get_harness_tasks(self):
-        return self.__harness_task
 
     def get_tests(self):
         return self.__tests

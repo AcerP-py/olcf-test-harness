@@ -205,7 +205,7 @@ def test_log_format(tmp_path):
 
     assert re.fullmatch(
         r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \| INFO     \| "
-        rf"([\w.]+\.)?test_output_hub:test_log_format:{line} - where am I\n",
+        rf"([\w.]+\.)?test_output_hub:test_log_format:{line} >>>\n  where am I\n",
         log_file.read_text(),
     )
 
@@ -231,7 +231,8 @@ def test_console_and_files_have_the_same_format(capsys, tmp_path):
     assert " | WARNING  | " in console
     assert console.endswith(" - look here\n")
     assert "\033[" not in console  # not a terminal, so no colors
-    assert console == log_file.read_text()
+    # the file puts the message on its own line
+    assert console.replace(" - look here", " >>>\n  look here") == log_file.read_text()
 
 
 def test_colored_format():
@@ -260,7 +261,7 @@ def test_exc_info_appends_the_traceback_to_the_entry(tmp_path):
             oh.log_error("it failed", exc_info=True)
 
     logged = log_file.read_text()
-    assert " - it failed\nTraceback (most recent call last):" in logged
+    assert "\n  it failed\nTraceback (most recent call last):" in logged
     assert logged.endswith("ZeroDivisionError: boom\n")
 
 
@@ -339,10 +340,11 @@ def test_log_to_in_concurrent_threads_keeps_files_separate(tmp_path):
         thread.join()
 
     for name, other in (("a", "b"), ("b", "a")):
-        lines = (tmp_path / f"{name}.log").read_text().splitlines()
+        # each entry is a header line followed by the message line
+        lines = (tmp_path / f"{name}.log").read_text().splitlines()[1::2]
         assert len(lines) == 20
-        assert all(f" - {name} " in line for line in lines)
-        assert not any(f" - {other} " in line for line in lines)
+        assert all(line.startswith(f"  {name} ") for line in lines)
+        assert not any(line.startswith(f"  {other} ") for line in lines)
 
 
 def test_configure_inside_log_to_keeps_hub_handlers(tmp_path):

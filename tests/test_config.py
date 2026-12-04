@@ -13,6 +13,7 @@ from oth.config import (
 ENV = {
     "OTHCTL_MACHINE": "m",
     "OTHCTL_SCHEDULER_TYPE": "slurm",
+    "OTHCTL_PATH_TO_TESTS": "/tests",
 }
 NO_FILE = {**ENV, "OTHCTL_USE_CONFIG_FILE": "0"}
 
@@ -93,10 +94,10 @@ def test_defaults():
         assert getattr(cfg, unset) is None
 
 
-def test_database_paths_default_to_harness_directory():
+def test_database_paths_default_to_the_tests_directory():
     cfg = make({"OTHCTL_DB_TF_ENABLE": "1"})
-    assert cfg.db_sqlite_path == str(cfg.harness_dir / "sqlite.db")
-    assert cfg.db_tf_path == str(cfg.harness_dir / "tf.db")
+    assert cfg.db_sqlite_path == "/tests/sqlite.db"
+    assert cfg.db_tf_path == "/tests/tf.db"
 
 
 def test_at_least_one_local_database_must_be_enabled():

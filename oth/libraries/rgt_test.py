@@ -33,6 +33,7 @@ class RgtTest:
         "log_binary_execute_start": "log_execute_start",
         "log_binary_execute_end": "log_execute_end",
         "check_run": "check_run",
+        "max_submissions": "max_submissions",
     }
     """Valid key values for the Harness parameter dictionary."""
 
@@ -83,11 +84,6 @@ class RgtTest:
             "build_cmd": {"required": True, "type": str},
             "check_cmd": {"required": True, "type": str},
             "job_name": {"required": True, "type": str},
-            "max_submissions": {
-                "required": False,
-                "type": int,
-                "valid": lambda x: bool(int(x) >= 1 or int(x) == -1),
-            },
             "nodes": {
                 "required": True,
                 "type": int,
@@ -249,12 +245,6 @@ class RgtTest:
         return replacements
 
     #
-    # Convenience methods for setting specific parameters
-    #
-    def set_max_submissions(self, value):
-        self._set_builtin_param("max_submissions", value)
-
-    #
     # Convenience methods for retrieving specific parameters
     #
 
@@ -275,9 +265,6 @@ class RgtTest:
 
     def get_jobname(self):
         return self._get_builtin_param("job_name")
-
-    def get_max_submissions(self):
-        return self._get_builtin_param("max_submissions")
 
     def get_use_batch_template(self):
         return self._get_builtin_param("use_batch_template")

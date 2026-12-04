@@ -31,9 +31,9 @@ class Harness:
                  separate_build_stdio,
                  reuse_first_build,
                  reuse_build_from_id,
+                 max_resubmit=0,
                  shuffle=False):
         self.__tests = oth_input_file.get_tests()
-        self.__tasks = oth_input_file.get_harness_tasks()
         self.__apptests_dict = collections.OrderedDict()
         self.__app_subtests = []
         self.__stdout_stderr = stdout_stderr
@@ -41,6 +41,7 @@ class Harness:
         self.__separate_build_stdio = separate_build_stdio
         self.__reuse_first_build = reuse_first_build
         self.__reuse_build_from_id = reuse_build_from_id
+        self.__max_resubmit = max_resubmit
         self.__shuffle = shuffle
         self.__formAppTests()
 
@@ -54,8 +55,7 @@ class Harness:
 
     def __str__(self):
         message = ( "\nPath to tests: " + get_config().path_to_tests  + "\n"
-                    "Tests: " + str(self.__tests) + "\n"
-                    "Tasks: " + str(self.__tasks) + "\n")
+                    "Tests: " + str(self.__tests) + "\n")
         return message
 
     #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
@@ -125,13 +125,13 @@ class Harness:
         return app_subtests
 
     def __do_subtest_tasks(self, subtest):
-        """Runs the tasks of one subtest."""
-        return apptest.do_application_tasks(subtest,
-                                            self.__tasks,
-                                            self.__stdout_stderr,
-                                            self.__separate_build_stdio,
-                                            self.__reuse_first_build,
-                                            self.__reuse_build_from_id)
+        """Builds and submits one subtest."""
+        return apptest.start_application_test(subtest,
+                                              self.__stdout_stderr,
+                                              self.__separate_build_stdio,
+                                              self.__reuse_first_build,
+                                              self.__reuse_build_from_id,
+                                              self.__max_resubmit)
 
     def __run_subtests_asynchronously(self):
         future_to_appname = {}

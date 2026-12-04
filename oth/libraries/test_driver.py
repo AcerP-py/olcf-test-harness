@@ -42,7 +42,6 @@ def run_actions(apptest,
         actions['submit'] = False
         actions['run_local'] = True
         actions['check'] = True
-        actions['resubmit'] = False
 
     # A run is logged once, when it is created. Later invocations on the same
     # unique id, for example the check run by the batch script, only log events.
@@ -92,34 +91,10 @@ def run_actions(apptest,
         message = f"No submit action due to prior failed build."
         oh.log_critical(message)
     elif actions['submit'] and (build_exit_value == 0):
-        # determine run count and max
-        run_count = 1
-        max_count = 1
-        max_subs_cfg = mymachine.test_config.get_max_submissions()
-        if not max_subs_cfg:
-            # Ensure we have a valid string so the template variable can resolve
-            mymachine.test_config.set_max_submissions("-1")
-        else:
-            # If test.ini specified a finite amount of submissions (max_submissions):
-            #   on 1st iteration, use the value from test.ini file
-            #   on further iterations, get the resubmit count from `test_harness_driver.py -r N` invocation, passed through actions['resubmit']
-            max_subs_count = int(max_subs_cfg)
-
-            resub_count = actions['resubmit']
-            if resub_count == -1: # 1st iteration
-                resub_count = max_subs_count
-
-            # decrement the value to set the resubmission count for the next test_harness_driver run
-            resub_count -= 1
-
-            run_count = max_subs_count - resub_count
-            max_count = max_subs_count
-
-            # update test config parameter for substitution in batch script we're about to create
-            mymachine.test_config.set_max_submissions(str(resub_count))
-
-        run_count_str = f'{run_count}/{max_count}'
-
+        # The batch script gets the number of resubmissions still allowed as
+        # {{max_submissions}}. -1 means no limit.
+        max_resubmit = actions['max_resubmit']
+        mymachine.test_config.harness_parameters = {"max_submissions": str(max_resubmit)}
 
         # Create the batch script
         make_batch_script_status = mymachine.make_batch_script()
@@ -127,7 +102,7 @@ def run_actions(apptest,
         # Submit the batch script
         if make_batch_script_status:
             # Submit the batch script
-            oh.log_info(f"Submitting, run count {run_count_str}.")
+            oh.log_info(f"Submitting, resubmissions allowed: {max_resubmit}.")
             db.log_event(Event(run_id, EventName.SUBMIT, EventState.STARTED))
             try:
                 submit_exit_value = mymachine.submit_batch_script()
@@ -201,7 +176,7 @@ def run_test(app,
              build=False,
              submit=False,
              check=False,
-             resubmit=-1,
+             max_resubmit=0,
              unique_id=None,
              separate_build_stdio=False):
     """Builds, submits, and/or checks one instance of an application test.
@@ -218,9 +193,9 @@ def run_test(app,
         The actions to perform. When none is selected, the test is built
         and submitted.
 
-    resubmit : int
-        How many more times the batch script may resubmit itself. -1 means
-        no limit, and 0 stops the test cycle without doing anything.
+    max_resubmit : int
+        How many more times the batch script may resubmit this test, given to
+        it as {{max_submissions}}. 0 means none, -1 means no limit.
 
     unique_id : str
         The unique id of an existing test instance. A new instance is
@@ -239,17 +214,12 @@ def run_test(app,
         build = True
         submit = True
 
-    if submit and resubmit == 0:
-        # end of max_submissions
-        oh.print('Resubmit count is 0. Stopping test cycle.\n')
-        return 0
-
     # run_local is detected in run_actions later
     actions = {
         'build'    : build,
         'check'    : check,
         'submit'   : submit,
-        'resubmit' : resubmit if submit else -1,
+        'max_resubmit': max_resubmit,
         'run_local': False
     }
 
