@@ -13,6 +13,7 @@ from uuid import UUID
 
 from oth.config import get_config
 from oth.db import Event, EventName, EventState, Metrics, get_db_hub
+from oth.libraries import event_files
 from oth.libraries.output_hub import oh
 from oth.libraries.rgt_test import RgtTest
 from oth.libraries.subtest_factory import SubtestFactory
@@ -34,7 +35,7 @@ def parse_metrics(path: Union[Path, str]) -> Dict[str, Union[int, float, str]]:
         oh.log_info(f"File {METRICS_FILENAME} not found")
         return metrics
 
-    with open(path, "r") as metrics_file:
+    with open(path) as metrics_file:
         for line in metrics_file:
             if line.startswith("#") or not line.strip():
                 continue
@@ -87,7 +88,9 @@ def _run_in(directory: str, run: Callable[[], T]) -> T:
 
 
 def _run_check_command(apptest, check_command: str) -> int:
-    command_line = _form_proper_command_line(apptest.get_path_to_scripts(), check_command)
+    command_line = _form_proper_command_line(
+        apptest.get_path_to_scripts(), check_command
+    )
     oh.log_info(f"The check command line is {command_line}.")
 
     def run() -> int:
@@ -134,9 +137,11 @@ def _log_metrics(apptest) -> None:
 def check_apptest(apptest) -> int:
     """Run the check and report commands of a run, log the metrics and the
     CHECK events, and return the exit value of the check command."""
-    db = get_db_hub()
     run_id = apptest.get_harness_id()
-    db.log_event(Event(run_id, EventName.CHECK, EventState.STARTED))
+    run_archive = apptest.get_path_to_runarchive()
+    event_files.log_event(
+        Event(run_id, EventName.CHECK, EventState.STARTED), run_archive
+    )
 
     exit_value = 1
     try:
@@ -155,12 +160,13 @@ def check_apptest(apptest) -> int:
         oh.log_critical(f"The check failed: {e}", exc_info=True)
         exit_value = 1
 
-    db.log_event(
+    event_files.log_event(
         Event(
             run_id,
             EventName.CHECK,
             EventState.COMPLETED if exit_value == 0 else EventState.FAILED,
-        )
+        ),
+        run_archive,
     )
     return exit_value
 

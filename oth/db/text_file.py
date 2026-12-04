@@ -36,7 +36,7 @@ class TextFileDatabase(DatabaseBackend):
     Layout, relative to the database directory::
 
         VERSION_<n>                            empty marker naming the version
-        __records__/<prefix>/<run_id>/info.json                   the run
+        __records__/<prefix>/<run_id>/run.json                   the run
         __records__/<prefix>/<run_id>/events/<NAME>/<STATE>.json  one event
         __records__/<prefix>/<run_id>/metrics.json                the metrics
         __index_time_utc__/<UTC hour>/<run_id>   link to the run directory
@@ -61,7 +61,7 @@ class TextFileDatabase(DatabaseBackend):
     _VERSION_PREFIX: str = "VERSION_"
 
     _RECORDS_DIR: str = "__records__"
-    _RUN_FILE: str = "info.json"
+    _RUN_FILE: str = "run.json"
     _METRICS_FILE: str = "metrics.json"
     _EVENTS_DIR: str = "events"
     _TIME_INDEX: str = "__index_time_utc__"
@@ -122,7 +122,7 @@ class TextFileDatabase(DatabaseBackend):
         )
 
     def _require_run(self, run_id: str) -> Path:
-        """Return the run directory; the run exists once its info.json does."""
+        """Return the run directory; the run exists once its run.json does."""
         run_path: Path = self._run_path(run_id)
         if not run_path.joinpath(self._RUN_FILE).is_file():
             raise DatabaseRunNotFoundError(run_id)
@@ -247,8 +247,8 @@ class TextFileDatabase(DatabaseBackend):
         run_path: Path = self._run_path(record["run_id"])
         run_file: Path = run_path / self._RUN_FILE
 
-        # The run exists only once info.json does, so the duplicate check is on
-        # info.json. If a previous call died after mkdir, a retry still succeeds.
+        # The run exists only once run.json does, so the duplicate check is on
+        # run.json. If a previous call died after mkdir, a retry still succeeds.
         run_path.mkdir(parents=True, exist_ok=True)
         try:
             run_file.lstat()
@@ -258,7 +258,7 @@ class TextFileDatabase(DatabaseBackend):
             raise DatabaseDuplicateRecordError(run.as_json(), "runs")
 
         # Publish the index link first. A failed write may leave a link whose
-        # run has no info.json, which queries skip.
+        # run has no run.json, which queries skip.
         self._sync_directory(run_path.parent)
         self._sync_directory(run_path.parent.parent)
         self._index_run(run)
@@ -335,7 +335,7 @@ class TextFileDatabase(DatabaseBackend):
             self._scan_run_ids() if candidates is None else self._run_ids(candidates)
         )
         for run_id in run_ids:
-            # None when a process died between making the directory and info.json
+            # None when a process died between making the directory and run.json
             run: Optional[Run] = self.get_run(run_id)
             if run is None:
                 continue

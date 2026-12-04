@@ -230,3 +230,22 @@ def test_run_id_must_be_a_uuid(module) -> None:
     with pytest.raises(SystemExit) as exit_info:
         module.main(arguments)
     assert exit_info.value.code == 2
+
+
+def test_event_commands_can_name_the_run_archive() -> None:
+    start = job_commands.log_execute_start(RUN_ID, "py", "/a b/run")
+    assert start.endswith("--state STARTED --path-to-run '/a b/run'")
+    end = job_commands.log_execute_end(RUN_ID, "py", "/a b/run")
+    assert "--path-to-run '/a b/run' || true" in end
+    assert "--path-to-run" not in job_commands.log_execute_start(RUN_ID, "py")
+
+
+def test_event_job_writes_the_event_file_without_the_run_in_the_database(
+    job_environment, tmp_path
+) -> None:
+    run_dir = tmp_path / "run"
+    assert event_job.main(
+        ["--run-id", RUN_ID, "--name", "EXECUTE", "--state", "STARTED",
+         "--path-to-run", str(run_dir)]
+    ) == 0  # fmt: skip
+    assert (run_dir / "events" / "EXECUTE_STARTED.json").is_file()

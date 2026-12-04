@@ -44,15 +44,32 @@ def command_prefix(cfg: Optional[OthctlRuntimeConfig] = None) -> str:
     return " ".join(parts)
 
 
-def event_command(run_id: str, name: str, state: str, prefix: str) -> str:
-    return f"{prefix} -m oth.job.event --run-id {run_id} --name {name} --state {state}"
+def event_command(
+    run_id: str,
+    name: str,
+    state: str,
+    prefix: str,
+    path_to_run: Optional[str] = None,
+) -> str:
+    """The command that logs an event. Given the run archive, the event is also written
+    there when the run is not in a database."""
+    command = f"{prefix} -m oth.job.event --run-id {run_id} --name {name} --state {state}"
+    return command + _run_archive_option(path_to_run)
 
 
-def log_execute_start(run_id: str, prefix: str) -> str:
-    return event_command(run_id, "EXECUTE", "STARTED", prefix)
+def _run_archive_option(path_to_run: Optional[str]) -> str:
+    return "" if path_to_run is None else f" --path-to-run {shlex.quote(path_to_run)}"
 
 
-def log_execute_end(run_id: str, prefix: str) -> str:
+def log_execute_start(
+    run_id: str, prefix: str, path_to_run: Optional[str] = None
+) -> str:
+    return event_command(run_id, "EXECUTE", "STARTED", prefix, path_to_run)
+
+
+def log_execute_end(
+    run_id: str, prefix: str, path_to_run: Optional[str] = None
+) -> str:
     """A bash function that logs the end of the execution, followed by a call to
     it, so that the template supplies the exit code: ``{{ log_execute_end }} $rc``.
 
@@ -70,7 +87,8 @@ def log_execute_end(run_id: str, prefix: str) -> str:
             """        *) details='{"exit_code": '"$rc"'}'; [ "$rc" -eq 0 ] || state=FAILED ;;""",
             "    esac",
             f"    {prefix} -m oth.job.event --run-id {run_id} --name EXECUTE"
-            """ --state "$state" --details "$details" || true""",
+            f""" --state "$state" --details "$details"{_run_archive_option(path_to_run)}"""
+            " || true",
             "}",
             "__log_execute_end",
         ]

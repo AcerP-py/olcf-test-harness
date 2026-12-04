@@ -66,7 +66,7 @@ def test_version_mismatch(tmp_path: Path, make_config) -> None:
 
 
 def test_log_run_layout(db: TextFileDatabase, run: Run) -> None:
-    info = json.loads((run_directory(db, run) / "info.json").read_text())
+    info = json.loads((run_directory(db, run) / "run.json").read_text())
     assert info == run.as_dict()
 
 
@@ -79,7 +79,7 @@ def test_run_retry_after_crash_between_mkdir_and_info(db: TextFileDatabase) -> N
     r = Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
     run_directory(db, r).mkdir(parents=True)
     db.log_run(r)
-    assert (run_directory(db, r) / "info.json").is_file()
+    assert (run_directory(db, r) / "run.json").is_file()
 
 
 def test_log_event(db: TextFileDatabase, run: Run) -> None:
@@ -277,7 +277,7 @@ def test_index_link_without_run_record_is_skipped_until_retry(
     link = db.path / "__index_time_utc__" / "2026-01-01T01" / str(run.run_id)
 
     def fail_create(*args):
-        raise OSError("interrupted before info.json")
+        raise OSError("interrupted before run.json")
 
     with monkeypatch.context() as patch:
         patch.setattr(db, "_create", fail_create)
@@ -324,7 +324,7 @@ def test_get_metrics_round_trip(db: TextFileDatabase, run: Run) -> None:
 def test_corrupt_run_record_raises_clear_error(
     db: TextFileDatabase, run: Run, payload: str
 ) -> None:
-    path = run_directory(db, run) / "info.json"
+    path = run_directory(db, run) / "run.json"
     path.write_text(payload)
     with pytest.raises(DatabaseCorruptedRecordError) as error:
         db.get_run(run.run_id)

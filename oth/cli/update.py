@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import List
 
 from oth.db import Event, EventName, EventState, Run, get_db_hub, job_id, run_status
+from oth.libraries import event_files
 from oth.libraries.output_hub import oh
 from oth.schedulers import create_scheduler
 from oth.schedulers.base import JobState
@@ -46,7 +47,7 @@ def update(args: ap.Namespace) -> None:
         if job_status.state is not JobState.FAILED:
             continue
 
-        db.log_event(
+        event_files.log_event(
             Event(
                 run.run_id,
                 EventName.EXECUTE,
@@ -54,7 +55,8 @@ def update(args: ap.Namespace) -> None:
                 details={
                     "scheduler_state": job_status.detail,
                 },
-            )
+            ),
+            run.path_to_run,
         )
         failed += 1
         oh.print(

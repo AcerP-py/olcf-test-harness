@@ -94,7 +94,7 @@ def test_records_reach_every_backend(both, tmp_path: Path) -> None:
     run_id = str(run.run_id)
     prefix = sha256(run_id.encode("utf-8")).hexdigest()[:2]
     run_dir = tmp_path / "tf" / "__records__" / prefix / run_id
-    assert (run_dir / "info.json").is_file()
+    assert (run_dir / "run.json").is_file()
     assert (run_dir / "events" / "BUILD" / "STARTED.json").is_file()
     assert (run_dir / "metrics.json").is_file()
 

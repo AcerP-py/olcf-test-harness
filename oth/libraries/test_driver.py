@@ -11,7 +11,7 @@ from uuid import UUID
 from oth.config import get_config
 from oth.db import Event, EventName, EventState, Run, get_db_hub
 from oth.db import job_id as job_id_of_events
-from oth.libraries import rgt_utilities
+from oth.libraries import event_files, rgt_utilities
 from oth.libraries.check_run import check_apptest
 from oth.libraries.layout_of_apps_directory import AppTestLayout as layout
 from oth.libraries.output_hub import oh
@@ -34,6 +34,9 @@ def run_actions(apptest,
     ra_dir = apptest.get_path_to_runarchive()
     db = get_db_hub()
 
+    def log_event(event):
+        event_files.log_event(event, ra_dir)
+
     # Instantiate the machine for this computer.
     mymachine = MachineFactory.create_machine(apptest, separate_build_stdio=separate_build_stdio)
 
@@ -48,18 +51,21 @@ def run_actions(apptest,
     # unique id, for example the check run by the batch script, only log events.
     if new_run:
         try:
-            db.log_run(Run(application=apptest.getNameOfApplication(),
-                           test=apptest.getNameOfSubtest(),
-                           path_to_test=apptest.get_path_to_test(),
-                           path_to_run=apptest.get_path_to_runarchive(),
-                           path_to_build=apptest.get_path_to_workspace_build(),
-                           launch_user=getpass.getuser(),
-                           launch_host=socket.gethostname(),
-                           machine=get_config().machine_name,
-                           run_id=run_id,
-                           run_tag=get_config().system_log_tag,
-                           scheduler=None if actions['run_local'] else get_config().scheduler_type,
-                           scheduler_account=None if actions['run_local'] else (get_config().submit_acct or get_config().acct_id)))
+            run = Run(application=apptest.getNameOfApplication(),
+                      test=apptest.getNameOfSubtest(),
+                      path_to_test=apptest.get_path_to_test(),
+                      path_to_run=apptest.get_path_to_runarchive(),
+                      path_to_build=apptest.get_path_to_workspace_build(),
+                      launch_user=getpass.getuser(),
+                      launch_host=socket.gethostname(),
+                      machine=get_config().machine_name,
+                      run_id=run_id,
+                      run_tag=get_config().system_log_tag,
+                      scheduler=None if actions['run_local'] else get_config().scheduler_type,
+                      scheduler_account=None if actions['run_local'] else (get_config().submit_acct or get_config().acct_id))
+            # The event files of the run archive hold the run too
+            event_files.remember_run(run)
+            db.log_run(run)
         except ValueError as e:
             oh.log_error(f"The run is not logged to the database: {e}")
 
@@ -71,7 +77,7 @@ def run_actions(apptest,
     if actions['build']:
         # Build the executable for this test on the specified machine
         scripts_dir = os.getcwd()
-        db.log_event(Event(run_id, EventName.BUILD, EventState.STARTED))
+        log_event(Event(run_id, EventName.BUILD, EventState.STARTED))
         try:
             build_exit_value = mymachine.build_executable()
         except KeyboardInterrupt:
@@ -85,7 +91,7 @@ def run_actions(apptest,
             build_exit_value = 1
             pass
 
-        db.log_event(Event(run_id, EventName.BUILD,
+        log_event(Event(run_id, EventName.BUILD,
                            EventState.COMPLETED if build_exit_value == 0 else EventState.FAILED))
     #-----------------------------------------------------
     # In this section we submit the job.                 -
@@ -110,11 +116,11 @@ def run_actions(apptest,
         if make_batch_script_status:
             # Submit the batch script
             oh.log_info(f"Submitting, resubmissions allowed: {max_resubmit}.")
-            db.log_event(Event(run_id, EventName.SUBMIT, EventState.STARTED))
+            log_event(Event(run_id, EventName.SUBMIT, EventState.STARTED))
             try:
                 submit_exit_value = mymachine.submit_batch_script()
             except BaseException:
-                db.log_event(Event(run_id, EventName.SUBMIT, EventState.FAILED))
+                log_event(Event(run_id, EventName.SUBMIT, EventState.FAILED))
                 raise
 
             if submit_exit_value == 0:
@@ -126,7 +132,7 @@ def run_actions(apptest,
 
             # The details of a successful submission holds the job id
             try:
-                db.log_event(Event(run_id, EventName.SUBMIT,
+                log_event(Event(run_id, EventName.SUBMIT,
                                    EventState.COMPLETED if submit_exit_value == 0 else EventState.FAILED,
                                    details={"job_id": job_id} if submit_exit_value == 0 else None))
             except ValueError as e:
@@ -139,7 +145,7 @@ def run_actions(apptest,
 
         if make_batch_script_status:
             # run the batch script locally
-            db.log_event(Event(run_id, EventName.EXECUTE, EventState.STARTED))
+            log_event(Event(run_id, EventName.EXECUTE, EventState.STARTED))
             kill_file = apptest.get_path_to_kill_file()
             if not Path(kill_file).exists():
                 with open(kill_file,"w") as kf:
@@ -149,9 +155,9 @@ def run_actions(apptest,
             try:
                 run_exit_value = mymachine.run_local_script()
             except BaseException:
-                db.log_event(Event(run_id, EventName.EXECUTE, EventState.FAILED))
+                log_event(Event(run_id, EventName.EXECUTE, EventState.FAILED))
                 raise
-            db.log_event(Event(run_id, EventName.EXECUTE,
+            log_event(Event(run_id, EventName.EXECUTE,
                                EventState.COMPLETED if run_exit_value == 0 else EventState.FAILED))
 
     #-----------------------------------------------------

@@ -14,6 +14,7 @@ from typing import List, Optional
 from oth.config import init_config
 from oth.db import Event, EventName, EventState, get_db_hub
 from oth.job import run_id
+from oth.libraries import event_files
 from oth.libraries.layout_of_apps_directory import AppTestLayout
 from oth.libraries.output_hub import oh
 
@@ -46,19 +47,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--details", type=details_object, help="a JSON object with details"
     )
+    parser.add_argument(
+        "--path-to-run",
+        type=Path,
+        help="the run archive of the run, to write the event file when the run "
+        "is not in a database",
+    )
     args = parser.parse_args(argv)
 
     cfg = init_config()
     oh.configure_from_config(cfg)
     db = get_db_hub()
 
-    # Share the log file of the run, when the run is known
     run = db.get_run(args.run_id)
-    if run is not None:
+    path_to_run = args.path_to_run or (None if run is None else run.path_to_run)
+
+    # Share the log file of the run, when the run archive is known
+    if path_to_run is not None:
         oh.configure(
             log_file=str(
                 Path(
-                    run.path_to_run,
+                    path_to_run,
                     AppTestLayout.test_logfile_dirname,
                     AppTestLayout.app_logger_filename,
                 )
@@ -68,13 +77,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
 
     try:
-        db.log_event(
+        event_files.log_event(
             Event(
                 args.run_id,
                 EventName(args.name),
                 EventState(args.state),
                 details=args.details,
-            )
+            ),
+            path_to_run,
         )
     except (TypeError, ValueError) as e:
         oh.log_error(f"The event is not logged to the database: {e}")
