@@ -263,17 +263,11 @@ class RgtTest:
     def get_report_command(self):
         return self._get_builtin_param("report_cmd")
 
-    def get_jobname(self):
-        return self._get_builtin_param("job_name")
-
     def get_use_batch_template(self):
         return self._get_builtin_param("use_batch_template")
 
     def get_run_local(self):
         return self._get_builtin_param("run_local")
-
-    def get_nodes(self):
-        return self._get_builtin_param("nodes")
 
     def get_project(self):
         return self._get_builtin_param("project_id")

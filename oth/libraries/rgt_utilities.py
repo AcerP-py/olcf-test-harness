@@ -1,10 +1,7 @@
 #! /usr/bin/env python3
 
 import os
-import sys
-import time
 
-from oth.config import get_config
 from oth.db.schema import uuid7
 from oth.libraries.output_hub import oh
 
@@ -18,34 +15,6 @@ from oth.libraries.output_hub import oh
 def unique_harness_id():
     # A UUID v7: it is the run id in the database, and it sorts by creation time
     return str(uuid7())
-
-
-class work_space_generator:
-    def __init__(self):
-
-        self.__workspace = get_config().path_to_sspace
-        if self.__workspace == None:
-            raise ValueError("OTHCTL_PATH_TO_SSPACE must be set in the environment!")
-
-        # Create workspace if necessary.
-        os.makedirs(self.__workspace, exist_ok=True)
-
-    ########################################################################
-    #
-    # Returns the value of the workspace.
-    #
-    ########################################################################
-    def get_work_space(self):
-        return self.__workspace
-    ########################################################################
-
-
-########################################################################
-# Returns a workspace for the harness.
-########################################################################
-def harness_work_space():
-    work_space = work_space_generator()
-    return work_space.get_work_space()
 
 
 ########################################################################

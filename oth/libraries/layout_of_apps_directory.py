@@ -25,48 +25,35 @@ class apptest_layout:
     """
 
     # Define specific file names
-    app_info_filename = 'application_info.txt'
-    test_info_filename = 'test_info.txt'
     test_input_ini_filename = 'rgt_test_input.ini'
     test_input_yaml_filename = 'rgt_test_input.yaml'
     test_kill_filename = '.kill_test'
-    test_rc_filename = '.testrc'
-    test_summary_filename = 'rgt_summary.txt'
     app_logger_filename = 'application_logfile.txt'
 
 
     # Define specific directory names
     app_source_dirname = 'Source'
     test_build_dirname = 'build_directory'
-    test_correct_results_dirname = 'Correct_Results'
     test_run_dirname = 'workdir'
     test_run_archive_dirname = 'Run_Archive'
     test_scripts_dirname = 'Scripts'
     test_source_dirname = 'Source'
-    test_performance_dirname = 'Performance'
     test_logfile_dirname = 'LogFiles'
 
     # Define special file suffixes
     suffix_for_ignored_tests = '.ignore_test'
     suffix_for_ignored_apps  = '.ignore_app'
-    suffix_for_stoptest_run_archive= ".action_stop_test"
 
     directory_structure_template = {
         'app'             : os.path.join("${pdir}", "${app}"),
-        'app_info'        : os.path.join("${pdir}", "${app}", app_info_filename),
         'app_source'      : os.path.join("${pdir}", "${app}", app_source_dirname),
         'test'            : os.path.join("${pdir}", "${app}", "${test}"),
-        'test_info'       : os.path.join("${pdir}", "${app}", "${test}", test_info_filename),
-        'test_rc'         : os.path.join("${pdir}", "${app}", "${test}", test_rc_filename),
         'test_source'     : os.path.join("${pdir}", "${app}", "${test}", test_source_dirname),
-        'test_correct'    : os.path.join("${pdir}", "${app}", "${test}", test_correct_results_dirname),
-        'test_perf'       : os.path.join("${pdir}", "${app}", "${test}", test_performance_dirname),
         'runarchive_dir'  : os.path.join("${pdir}", "${app}", "${test}", test_run_archive_dirname, "${id}"),
         'scripts_dir'     : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname),
         'test_input_ini'  : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_input_ini_filename),
         'test_input_yaml'  : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_input_yaml_filename),
         'kill_file'       : os.path.join("${pdir}", "${app}", "${test}", test_scripts_dirname, test_kill_filename),
-        'logfile_dir'     : os.path.join("${pdir}", "${app}", "${test}", test_run_archive_dirname, "${id}",test_logfile_dirname),
         'logfile'         : os.path.join("${pdir}", "${app}", "${test}", test_run_archive_dirname, "${id}",test_logfile_dirname,app_logger_filename)
     }
 
@@ -269,24 +256,9 @@ class apptest_layout:
 
         return self.__workspace
 
-    # Returns the path to the top level of the Tests.
-    def get_path_to_application_tests(self):
-        return self.__applications_root
-
     # Returns the path to kill file
     def get_path_to_kill_file(self):
         return self.__apptest_layout['kill_file']
-
-    # Returns the path to rc file
-    def get_path_to_rc_file(self):
-        return self.__apptest_layout['test_rc']
-
-    def get_path_to_performance_dir(self):
-        return self.__apptest_layout['test_perf']
-
-    @property
-    def logfile_directory_path(self):
-        return self.__apptest_layout['logfile_dir']
 
     #
     # Sets the application and test directory structure.
@@ -303,97 +275,6 @@ class apptest_layout:
             path_template = Template(val_template)
             self.__apptest_layout[key] = path_template.substitute(subs)
 
-
-def get_layout_from_scriptdir(scripts_path):
-    """Returns layout of scripts directory when called from the scripts directory.
-    Convert given scripts directory path into apps_root, app name, and test name,
-    after checking that it is actually a scripts directory
-    <apps_root>/<app>/<test>/Scripts
-    """
-    apps_root = None
-    app = None
-    test = None
-
-    scriptdir = Path(scripts_path).resolve(strict=True)
-    num_parent_dirs = len(scriptdir.parents)
-    if num_parent_dirs < 3:
-        message = f'The scripts directory {scriptdir} is ill-formed. It has less than 3 parent directories.'
-        sys.exit(message)
-
-    test = scriptdir.parents[0].name
-    app = scriptdir.parents[1].name
-    apps_root = str(scriptdir.parents[2])
-
-    return apps_root, app, test
-
-def get_layout_from_runarchivedir(archive_path):
-    """
-    Convert given scripts directory path into apps_root, app name, and test name,
-    after checking that it is actually a scripts directory
-    <apps_root>/<app>/<test>/Run_Archive/<id>
-    """
-    apps_root = None
-    app = None
-    test = None
-    testid = None
-
-    radir = Path(archive_path).resolve(strict=True)
-    num_parent_dirs = len(radir.parents)
-    if num_parent_dirs < 4:
-        message = f'The run archive directory {radir} is ill-formed. It has less than 4 parent directories.'
-        sys.exit(message)
-
-    testid = radir.name
-    test = radir.parents[1].name
-    app = radir.parents[2].name
-    apps_root = str(radir.parents[3])
-
-    return apps_root, app, test, testid
-
-def get_path_to_logfile_from_runarchivedir(archive_path): 
-    """ Returns the path to the subtest logfile when given the fully qualified run archive path.
-
-    The path to the run archive directory must exist, or the exception FileNotFoundError will be raised.
-    If the path to the run archive directory is illformed, then we exit with failure.
-
-    Parameters
-    ----------
-    archive_path : str
-        The fully qualified path to a subtest archive directory.
-
-    Returns
-    -------
-    str 
-        The fully qualified path to the subtest logfile.
-    """
-    # Get the parts of the path to the Run Archive directory.
-    radir = Path(archive_path).resolve(strict=True)
-    num_parent_dirs = len(radir.parents)
-    if num_parent_dirs < 4:
-        message = f'The run archive directory {radir} is ill-formed. It has less than 4 parent directories.'
-        sys.exit(message)
-
-    testid = radir.name
-    test = radir.parents[1].name
-    app = radir.parents[2].name
-    apps_root = str(radir.parents[3])
-
-    # We now form the path to the subtest logfile. We use the apptest_layout.directory_structure_template['logfile']
-    # dictionary entry with string substitution to form the path,
-    key = 'logfile'
-
-    logfile_val = copy.deepcopy(apptest_layout.directory_structure_template[key])
-
-    subs = dict(pdir=apps_root,
-                app=app,
-                test=test,
-                id=testid)
-
-    logfile_template = Template(logfile_val)
-
-    path_to_logfile = logfile_template.substitute(subs)
-
-    return path_to_logfile
 
 def get_path_to_logfile_from_scriptdir(scriptdir_path,unique_id): 
     """ Returns the path to the subtest logfile when given the fully qualified Scripts directory path.

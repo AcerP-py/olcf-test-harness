@@ -24,39 +24,6 @@ except ImportError:
     pass
 
 
-class LinuxEnvRegxp:
-    """
-    When one does an env | less on Linux, we get results similar to the following:
-     
-    ForwardX11=yes
-    LMOD_PKG=/sw/summit/lmod/8.2.10
-    PAMI_ENABLE_STRIPING=0
-    OLCF_XL_ROOT=/sw/summit/xl/16.1.1-5
-    LSF_SERVERDIR=/opt/ibm/spectrumcomputing/lsf/10.1.0.9/linux3.10-glibc2.17-ppc64le-csm/etc
-    BASH_FUNC_module()=() {  eval $($LMOD_CMD bash "$@") && eval $(${LMOD_SETTARG_CMD:-:} -s sh)
-    }
-    BASH_FUNC_ml()=() {  eval $($LMOD_DIR/ml_cmd "$@")
-    }
-     
-    Sometimes the environmental variable values are multiline entries, or the varible name
-    contains non-alphanumeric charatcers. To ensure that one parses the environmental
-    variable for the correct name and value, we need a complicated compiled python regular expression
-    to match the start of a new environmental variable.
-    """
-
-    _reg_expression=r'(?P<key>^[\w_]+|^BASH_FUNC_.*)=(?P<value>[^ \t].*$)'
-    """string: The regular expression
-    
-    If the regular expression is matched, we have the start of a new environmental
-    variable.  When matched, the regular expression has 2 groups. The first group
-    is accessed by "key", and it returns the environmental variable name. The
-    second group is accessed by "value", and it returns the character string after
-    the first equal sign.
-    """
-
-    env_variable_regxp = re.compile(_reg_expression,flags=re.ASCII)
-    """re.compile : The compiled regular expression for matching the start of an environmental variable."""
-
 def make_batch_script_for_linux(a_machine):
     """ Creates a batch script for Linux machines.
 
@@ -304,18 +271,3 @@ def _form_proper_command_line(path_to_scripts,command_line):
         else:
             proper_command = proper_command + " " + args[ip]
     return proper_command
-
-def _parse_env_variable(records,new_env):
-    new_record = ""
-    for (ip,tmp_line) in enumerate(records):
-        if ip == 0 :
-            search = LinuxEnvRegxp.env_variable_regxp.search(tmp_line)
-            key=search.group('key')
-            tmp_value = search.group('value')
-        else:
-            tmp_value = tmp_line
-        new_record += tmp_value
-
-    new_env[key] = new_record
-
-    return new_env 

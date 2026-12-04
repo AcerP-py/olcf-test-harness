@@ -111,6 +111,3 @@ class oth_input_file:
 
     def get_tests(self):
         return self.__tests
-
-    def get_path_to_tests(self):
-        return self.__path_to_tests
