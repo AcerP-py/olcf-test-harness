@@ -7,10 +7,17 @@ The layout of a checked out test is::
     <apps_root>/<app>/Source
     <apps_root>/<app>/<test>/Source
     <apps_root>/<app>/<test>/Scripts/{rgt_test_input.ini,rgt_test_input.yaml,.kill_test}
-    <apps_root>/<app>/<test>/Run_Archive/<id>/LogFiles/application_logfile.txt
+
+The run archive of a run, with its logs, lives under the run archive root, which is
+the apps root unless OTHCTL_PATH_TO_RUN_ARCHIVE says otherwise::
+
+    <run_archive_root>/<app>/<test>/Run_Archive/<id>/LogFiles/application_logfile.txt
+
+The build and work directories of a run live in the workspace (OTHCTL_PATH_TO_SSPACE)::
+
+    <workspace>/<app>/<test>/<id>/{build_directory,work_directory}
 """
 
-import sys
 from pathlib import Path
 from typing import Optional
 
@@ -35,21 +42,16 @@ class AppTestLayout:
     test_run_archive_dirname = "Run_Archive"
     test_logfile_dirname = "LogFiles"
     test_build_dirname = "build_directory"
-    test_run_dirname = "workdir"
+    test_run_dirname = "work_directory"
 
-    def __init__(
-        self,
-        applications_rootdir,
-        name_of_application,
-        name_of_subtest,
-        harness_id=None,
-    ):
+    def __init__(self, name_of_application, name_of_subtest, harness_id=None):
+        """The roots come from the config: OTHCTL_PATH_TO_TESTS and OTHCTL_PATH_TO_RUN_ARCHIVE."""
         self._appname = name_of_application
         self._testname = name_of_subtest
         self._testid = harness_id or unique_harness_id()
         self._workspace = None
 
-        app = Path(applications_rootdir, name_of_application)
+        app = Path(str(get_config().path_to_tests), name_of_application)
         test = app / name_of_subtest
         scripts = test / self.test_scripts_dirname
         self._paths = {
@@ -61,7 +63,13 @@ class AppTestLayout:
             "test_input_ini": scripts / self.test_input_ini_filename,
             "test_input_yaml": scripts / self.test_input_yaml_filename,
             "kill_file": scripts / self.test_kill_filename,
-            "runarchive": test / self.test_run_archive_dirname / self._testid,
+            "runarchive": Path(
+                str(get_config().path_to_run_archive),
+                name_of_application,
+                name_of_subtest,
+                self.test_run_archive_dirname,
+                self._testid,
+            ),
         }
 
     def check_paths(self):
@@ -117,6 +125,15 @@ class AppTestLayout:
     def get_path_to_runarchive(self) -> str:
         return str(self._paths["runarchive"])
 
+    @property
+    def path_to_logfile(self) -> str:
+        """The logfile of this run, in its run archive."""
+        return str(
+            self._paths["runarchive"]
+            / self.test_logfile_dirname
+            / self.app_logger_filename
+        )
+
     def get_path_to_kill_file(self) -> str:
         return str(self._paths["kill_file"])
 
@@ -138,22 +155,22 @@ class AppTestLayout:
         return str(self._workspace / self.test_run_dirname)
 
     def create_test_runarchive(self) -> str:
-        """Creates the Run_Archive directory for this run and points 'latest' at it."""
+        """Creates the run archive directory for this run and points 'latest' at it."""
         rpath = self._paths["runarchive"]
         rpath.mkdir(parents=True, exist_ok=True)
 
-        latest = self._paths["test"] / self.test_run_archive_dirname / "latest"
+        latest = self._paths["runarchive"].parent / "latest"
         try:
             # The link may be broken, unlink still works
             if latest.is_symlink():
                 latest.unlink()
         except FileNotFoundError:
-            oh.log_warning("Could not remove 'latest' link in Run_Archive.")
+            oh.log_warning("Could not remove 'latest' link in the run archive.")
         try_symlink(rpath, latest)
         return str(rpath)
 
     def create_workspace_links(self) -> None:
-        """Links the workspace and the Run_Archive directory to each other."""
+        """Links the workspace and the run archive directory to each other."""
         ra_dir = self._paths["runarchive"]
         ws_dir = self._workspace
         build_dir = self.get_path_to_workspace_build()
@@ -170,35 +187,17 @@ class AppTestLayout:
         try_symlink(build_dir, ra_dir / self.test_build_dirname)
         try_symlink(run_dir, ra_dir / self.test_run_dirname)
 
-    def create_test_workspace(self, path_to_workspace) -> str:
-        """Creates the workspace for this run. The build directory is made later by copying the source."""
-        wspace_dir = Path(
-            path_to_workspace, self._appname, self._testname, self._testid
-        )
+    def create_test_workspace(self) -> str:
+        """Creates the workspace for this run in OTHCTL_PATH_TO_SSPACE.
+
+        The build directory is made later by copying the source."""
+        sspace = get_config().path_to_sspace
+        if sspace is None:
+            raise ValueError("OTHCTL_PATH_TO_SSPACE must be set in the environment!")
+        wspace_dir = Path(sspace, self._appname, self._testname, self._testid)
         wspace_dir.mkdir(parents=True, exist_ok=True)
         (wspace_dir / self.test_run_dirname).mkdir(exist_ok=True)
 
         self._workspace = wspace_dir
         self.create_workspace_links()
         return str(wspace_dir)
-
-
-def get_path_to_logfile_from_scriptdir(scriptdir_path, unique_id) -> str:
-    """Returns the path of the logfile of a run, given the Scripts directory of its test.
-
-    Raises FileNotFoundError if the Scripts directory does not exist, and exits if it is
-    not of the form <apps_root>/<app>/<test>/Scripts.
-    """
-    scriptdir = Path(scriptdir_path).resolve(strict=True)
-    if len(scriptdir.parents) < 3:
-        sys.exit(
-            f"The scripts directory {scriptdir} is ill-formed. It has less than 3 parent directories."
-        )
-
-    return str(
-        scriptdir.parent
-        / AppTestLayout.test_run_archive_dirname
-        / str(unique_id)
-        / AppTestLayout.test_logfile_dirname
-        / AppTestLayout.app_logger_filename
-    )

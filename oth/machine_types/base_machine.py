@@ -209,7 +209,7 @@ class BaseMachine(metaclass=ABCMeta):
 
         message = (f"Path to Source: {path_to_source}\n"
                    f"Path to Build: {path_to_build_directory}\n"
-                   f"Path to Run_Archive: {path_to_runarchive_directory}")
+                   f"Path to run archive: {path_to_runarchive_directory}")
         oh.print(message)
 
         if get_config().reuse_build_from and \

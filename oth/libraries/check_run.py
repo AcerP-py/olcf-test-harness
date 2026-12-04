@@ -13,7 +13,6 @@ from uuid import UUID
 
 from oth.config import get_config
 from oth.db import Event, EventName, EventState, Metrics, get_db_hub
-from oth.libraries.layout_of_apps_directory import get_path_to_logfile_from_scriptdir
 from oth.libraries.output_hub import oh
 from oth.libraries.rgt_test import RgtTest
 from oth.libraries.subtest_factory import SubtestFactory
@@ -169,20 +168,24 @@ def check_apptest(apptest) -> int:
 def check_run(run_id: Union[UUID, str]) -> int:
     """Check the run with this id, which must be in the database.
 
-    The tests root is the parent of the run's application directory."""
+    The tests root is the parent of the run's application directory, and the run
+    archive root is found from the path of the run."""
     run = get_db_hub().get_run(run_id)
     if run is None:
         oh.log_critical(f"Run {run_id} is not in the database.")
         return 1
 
+    # <run_archive_root>/<app>/<test>/Run_Archive/<run id>
     get_config().set_config_override(
         "path_to_tests", str(run.path_to_application.parent)
+    )
+    get_config().set_config_override(
+        "path_to_run_archive", str(run.path_to_run.parents[3])
     )
     apptest = SubtestFactory.make_subtest(
         name_of_application=run.application,
         name_of_subtest=run.test,
         tag=str(run.run_id),
     )
-    scripts_dir = apptest.get_path_to_scripts()
-    with oh.log_to(get_path_to_logfile_from_scriptdir(scripts_dir, str(run.run_id))):
+    with oh.log_to(apptest.path_to_logfile):
         return check_apptest(apptest)

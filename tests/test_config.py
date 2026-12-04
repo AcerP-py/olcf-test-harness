@@ -201,3 +201,9 @@ def test_get_config_requires_initialization():
     set_config(None)
     with pytest.raises(RuntimeError, match="init_config"):
         get_config()
+
+
+def test_run_archive_defaults_to_the_tests_path():
+    assert make().path_to_run_archive == "/tests"
+    cfg = make({"OTHCTL_PATH_TO_RUN_ARCHIVE": "/archives"})
+    assert cfg.path_to_run_archive == "/archives"

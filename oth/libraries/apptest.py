@@ -49,7 +49,6 @@ class subtest(base_apptest, AppTestLayout):
                               tag)
 
         AppTestLayout.__init__(self,
-                                get_config().path_to_tests,
                                 name_of_application,
                                 name_of_subtest,
                                 harness_id=tag)
@@ -121,8 +120,8 @@ class subtest(base_apptest, AppTestLayout):
 
         # if reusing first build & OTHCTL_REUSE_BUILD_FROM not already set, set it
         if reuse_build_from_id:
-            # Check if test_id exists in Run_Archive
-            target_build_runarchive_path = os.path.join(self.get_path_to_test(), self.test_run_archive_dirname, reuse_build_from_id)
+            # Check if test_id exists in the run archive
+            target_build_runarchive_path = os.path.join(os.path.dirname(self.get_path_to_runarchive()), reuse_build_from_id)
             if not Path(target_build_runarchive_path).exists():
                 oh.log_critical(f"Could not find test_id {reuse_build_from_id} in {target_build_runarchive_path}.")
                 return 1

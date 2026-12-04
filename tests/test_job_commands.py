@@ -2,7 +2,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import pytest
 
@@ -50,6 +50,7 @@ def test_prefix_names_interpreter_databases_and_scheduler(
     assert prefix.endswith(sys.executable)
     assert str(cfg.harness_dir) in prefix
     assert f"OTHCTL_PATH_TO_TESTS={cfg.path_to_tests}" in prefix
+    assert f"OTHCTL_PATH_TO_RUN_ARCHIVE={cfg.path_to_run_archive}" in prefix
     assert "OTHCTL_SCHEDULER_TYPE=slurm" in prefix
     assert "OTHCTL_DB_TF_ENABLE=1" in prefix
     assert f"OTHCTL_DB_TF_PATH={tmp_path / 'tf'}" in prefix
@@ -112,10 +113,16 @@ def test_log_execute_end_function(
     assert lines[lines.index("--run-id") + 1] == RUN_ID
 
 
-def make_run(tmp_path: Path, check_script: str, metrics: str = "") -> Run:
+def make_run(
+    tmp_path: Path,
+    check_script: str,
+    metrics: str = "",
+    archive_root: Optional[Path] = None,
+) -> Run:
     app_dir = tmp_path / "tests" / "app"
     scripts = app_dir / "test" / "Scripts"
-    run_dir = app_dir / "test" / "Run_Archive" / RUN_ID
+    archive_app = (archive_root / "app") if archive_root else app_dir
+    run_dir = archive_app / "test" / "Run_Archive" / RUN_ID
     (run_dir / "LogFiles").mkdir(parents=True)
     scripts.mkdir(parents=True)
     (scripts / "rgt_test_input.ini").write_text(
@@ -176,6 +183,15 @@ def test_check_passes_and_logs_events_and_metrics(job_environment, tmp_path) -> 
     metrics = get_db_hub().get_metrics(RUN_ID)
     assert metrics is not None
     assert metrics.metrics == {"speed": 2.5, "nodes_used": 4, "note": "ok"}
+
+
+def test_check_finds_a_run_archive_outside_the_tests(make_config, tmp_path) -> None:
+    archive_root = tmp_path / "archives"
+    run = make_run(tmp_path, "exit 0", archive_root=archive_root)
+    assert check_run(RUN_ID) == 0
+    assert (run.path_to_run / "output_check.txt").is_file()
+    assert (run.path_to_run / "LogFiles" / "application_logfile.txt").is_file()
+    assert not (tmp_path / "tests" / "app" / "test" / "Run_Archive").exists()
 
 
 def test_check_failure_is_logged(make_config, tmp_path) -> None:

@@ -123,6 +123,10 @@ class OthctlRuntimeConfig:
         self.acct_id = get("OTHCTL_ACCT_ID")
         self.path_to_sspace = get("OTHCTL_PATH_TO_SSPACE")
         self.path_to_tests = get("OTHCTL_PATH_TO_TESTS", required=True)
+        # The run archives default to living with the tests
+        self.path_to_run_archive = get(
+            "OTHCTL_PATH_TO_RUN_ARCHIVE", default=self.path_to_tests
+        )
         self.system_log_tag = get("OTHCTL_SYSTEM_LOG_TAG")
         self.lsf_submit_as_stdin = get(
             "OTHCTL_LSF_SUBMIT_AS_STDIN", default="0", regex=r"^[0-1]$"

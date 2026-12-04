@@ -25,6 +25,9 @@ def command_prefix(cfg: Optional[OthctlRuntimeConfig] = None) -> str:
         "OTHCTL_USE_CONFIG_FILE": str(cfg.use_config),
         "OTHCTL_SCHEDULER_TYPE": str(cfg.scheduler_type),
         "OTHCTL_PATH_TO_TESTS": str(Path(str(cfg.path_to_tests)).absolute()),
+        "OTHCTL_PATH_TO_RUN_ARCHIVE": str(
+            Path(str(cfg.path_to_run_archive)).absolute()
+        ),
         "OTHCTL_DB_SQLITE_ENABLE": str(cfg.db_sqlite_enable),
         "OTHCTL_DB_SQLITE_PATH": str(Path(str(cfg.db_sqlite_path)).absolute()),
         "OTHCTL_DB_TF_ENABLE": str(cfg.db_tf_enable),

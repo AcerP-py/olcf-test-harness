@@ -12,7 +12,6 @@ from oth.db import job_id as job_id_of_events
 from oth.libraries import rgt_utilities
 from oth.libraries.check_run import check_apptest
 from oth.libraries.layout_of_apps_directory import AppTestLayout as layout
-from oth.libraries.layout_of_apps_directory import get_path_to_logfile_from_scriptdir
 from oth.libraries.output_hub import oh
 from oth.libraries.subtest_factory import SubtestFactory
 from oth.machine_types.machine_factory import MachineFactory
@@ -243,15 +242,15 @@ def run_test(app,
     starting_dir = os.getcwd()
     starting_environ = dict(os.environ)
     starting_reuse_build_from = get_config().reuse_build_from
+    apptest = SubtestFactory.make_subtest(name_of_application=app,
+                                          name_of_subtest=test,
+                                          tag=unique_id)
+
     # Besides the main log, this test instance has its own log file.
-    with oh.log_to(get_path_to_logfile_from_scriptdir(scripts_dir, unique_id)):
+    with oh.log_to(apptest.path_to_logfile):
         try:
             # The test is built, submitted, and checked from its Scripts directory
             os.chdir(scripts_dir)
-
-            apptest = SubtestFactory.make_subtest(name_of_application=app,
-                                                  name_of_subtest=test,
-                                                  tag=unique_id)
 
             #
             # Check for the existence of the file "kill_test".
@@ -272,8 +271,7 @@ def run_test(app,
             ra_dir = apptest.create_test_runarchive()
 
             # Create the temporary workspace path for this test instance -- does not create build_dir
-            workspace = get_config().path_to_sspace
-            apptest.create_test_workspace(workspace)
+            apptest.create_test_workspace()
 
             build_dir = apptest.get_path_to_workspace_build()
             if get_config().reuse_build_from and Path(get_config().reuse_build_from).exists():
