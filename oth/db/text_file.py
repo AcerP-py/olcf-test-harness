@@ -39,7 +39,7 @@ class TextFileDatabase(DatabaseBackend):
         __records__/<prefix>/<run_id>/info.json                   the run
         __records__/<prefix>/<run_id>/events/<NAME>/<STATE>.json  one event
         __records__/<prefix>/<run_id>/metrics.json                the metrics
-        __index_occurred_at__/<UTC hour>/<run_id>   link to the run directory
+        __index_time_utc__/<UTC hour>/<run_id>   link to the run directory
 
     Every record is created with exclusive-create semantics at its final path and
     is never appended to, overwritten, or renamed.
@@ -64,7 +64,7 @@ class TextFileDatabase(DatabaseBackend):
     _RUN_FILE: str = "info.json"
     _METRICS_FILE: str = "metrics.json"
     _EVENTS_DIR: str = "events"
-    _TIME_INDEX: str = "__index_occurred_at__"
+    _TIME_INDEX: str = "__index_time_utc__"
     _ENCODING: str = "utf-8"
     _EVENT_NAMES = {name.value: name for name in EventName}
     _EVENT_FILES = {f"{state.value}.json": state for state in EventState}
@@ -195,7 +195,7 @@ class TextFileDatabase(DatabaseBackend):
         run_id = str(run.run_id)
         # The hour bucket is two directories below the database root.
         target = Path("..") / ".." / self._run_path(run_id).relative_to(self.path)
-        bucket = self.path / self._TIME_INDEX / self._hour(run.occurred_at)
+        bucket = self.path / self._TIME_INDEX / self._hour(run.time_utc)
         bucket.mkdir(parents=True, exist_ok=True)
         # A concurrent writer or an earlier attempt may have created this entry.
         with suppress(FileExistsError):
@@ -301,11 +301,17 @@ class TextFileDatabase(DatabaseBackend):
             lambda r: Run(
                 r["application"],
                 r["test"],
-                r["path_to_application"],
+                r["path_to_test"],
                 r["path_to_run"],
+                r["path_to_build"],
+                r["launch_user"],
+                r["launch_host"],
+                r["machine"],
                 run_id=rid,
-                occurred_at=r["occurred_at"],
+                time_utc=r["time_utc"],
+                run_tag=r.get("run_tag"),
                 scheduler=r.get("scheduler"),
+                scheduler_account=r.get("scheduler_account"),
             ),
         )
 
@@ -333,9 +339,9 @@ class TextFileDatabase(DatabaseBackend):
             run: Optional[Run] = self.get_run(run_id)
             if run is None:
                 continue
-            if start is not None and run.occurred_at < start:
+            if start is not None and run.time_utc < start:
                 continue
-            if end is not None and run.occurred_at > end:
+            if end is not None and run.time_utc > end:
                 continue
             if application is not None and run.application != application:
                 continue
@@ -344,7 +350,7 @@ class TextFileDatabase(DatabaseBackend):
             runs.append(run)
 
         # Run ids are not required to be UUID v7, so the names cannot give the order
-        runs.sort(key=lambda r: (r.occurred_at, str(r.run_id)), reverse=True)
+        runs.sort(key=lambda r: (r.time_utc, str(r.run_id)), reverse=True)
         if limit is not None:
             runs = runs[:limit]
         oh.log_debug(
@@ -369,7 +375,7 @@ class TextFileDatabase(DatabaseBackend):
                 rid,
                 event_name,
                 event_state,
-                occurred_at=r["occurred_at"],
+                time_utc=r["time_utc"],
                 details=r.get("details"),
             ),
         )
@@ -405,5 +411,5 @@ class TextFileDatabase(DatabaseBackend):
         rid: str = str(_to_uuid(run_id))
         return self._load(
             self._run_path(rid).joinpath(self._METRICS_FILE),
-            lambda r: Metrics(rid, r["metrics"], occurred_at=r["occurred_at"]),
+            lambda r: Metrics(rid, r["metrics"], time_utc=r["time_utc"]),
         )

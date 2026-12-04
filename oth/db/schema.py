@@ -14,6 +14,11 @@ MAX_APPLICATION_LENGTH: int = 255
 MAX_TEST_LENGTH: int = 255
 MAX_PATH_LENGTH: int = 2048
 MAX_SCHEDULER_LENGTH: int = 255
+MAX_SCHEDULER_ACCOUNT_LENGTH: int = 255
+MAX_USER_LENGTH: int = 255
+MAX_HOST_LENGTH: int = 255
+MAX_MACHINE_LENGTH: int = 255
+MAX_RUN_TAG_LENGTH: int = 255
 
 # Python 3.6 does not have a public type for a compiled regex
 _RFC3339_UTC = re.compile(
@@ -109,7 +114,7 @@ class _Record(ABC):
     """Base class for all canonical stream records."""
 
     run_id: UUID
-    occurred_at: datetime
+    time_utc: datetime
 
     @abstractmethod
     def as_dict(self) -> dict:
@@ -125,8 +130,18 @@ class _Record(ABC):
         return f"{type(self).__name__}({self.as_json()})"
 
 
-def _resolve_occurred_at(occurred_at: Optional[Union[datetime, str]]) -> datetime:
-    return _now() if occurred_at is None else to_utc_datetime(occurred_at)
+def _resolve_time_utc(time_utc: Optional[Union[datetime, str]]) -> datetime:
+    return _now() if time_utc is None else to_utc_datetime(time_utc)
+
+
+def _required_text(field: str, value: str, maximum: int) -> str:
+    """Validate a string field that must not be empty."""
+    if not isinstance(value, str):
+        raise TypeError(f"{field} must be a string")
+    if not value:
+        raise ValueError(f"{field} must not be empty")
+    _check_length(field, value, maximum)
+    return value
 
 
 class Run(_Record):
@@ -134,40 +149,66 @@ class Run(_Record):
         self,
         application: str,
         test: str,
-        path_to_application: Union[Path, str],
+        path_to_test: Union[Path, str],
         path_to_run: Union[Path, str],
+        path_to_build: Union[Path, str],
+        launch_user: str,
+        launch_host: str,
+        machine: str,
         run_id: Optional[Union[UUID, str]] = None,
-        occurred_at: Optional[Union[datetime, str]] = None,
+        time_utc: Optional[Union[datetime, str]] = None,
+        run_tag: Optional[str] = None,
         scheduler: Optional[str] = None,
+        scheduler_account: Optional[str] = None,
     ):
         self.run_id = uuid7() if run_id is None else _to_uuid(run_id)
-        self.occurred_at = _resolve_occurred_at(occurred_at)
+        self.time_utc = _resolve_time_utc(time_utc)
 
         _check_length("application", application, MAX_APPLICATION_LENGTH)
         _check_length("test", test, MAX_TEST_LENGTH)
         self.application: str = application
         self.test: str = test
-
-        self.path_to_application: Path = Path(path_to_application).absolute()
-        self.path_to_run: Path = Path(path_to_run).absolute()
-        _check_length(
-            "path_to_application", str(self.path_to_application), MAX_PATH_LENGTH
+        self.run_tag: Optional[str] = _optional_text(
+            "run_tag", run_tag, MAX_RUN_TAG_LENGTH
         )
+
+        self.path_to_test: Path = Path(path_to_test).absolute()
+        self.path_to_run: Path = Path(path_to_run).absolute()
+        self.path_to_build: Path = Path(path_to_build).absolute()
+        _check_length("path_to_test", str(self.path_to_test), MAX_PATH_LENGTH)
         _check_length("path_to_run", str(self.path_to_run), MAX_PATH_LENGTH)
+        _check_length("path_to_build", str(self.path_to_build), MAX_PATH_LENGTH)
+
+        self.launch_user: str = _required_text(
+            "launch_user", launch_user, MAX_USER_LENGTH
+        )
+        self.launch_host: str = _required_text(
+            "launch_host", launch_host, MAX_HOST_LENGTH
+        )
+        self.machine: str = _required_text("machine", machine, MAX_MACHINE_LENGTH)
 
         self.scheduler: Optional[str] = _optional_text(
             "scheduler", scheduler, MAX_SCHEDULER_LENGTH
+        )
+        self.scheduler_account: Optional[str] = _optional_text(
+            "scheduler_account", scheduler_account, MAX_SCHEDULER_ACCOUNT_LENGTH
         )
 
     def as_dict(self) -> dict:
         return {
             "run_id": str(self.run_id),
-            "occurred_at": to_utc_rfc3339_str(self.occurred_at),
+            "time_utc": to_utc_rfc3339_str(self.time_utc),
             "application": self.application,
             "test": self.test,
-            "path_to_application": str(self.path_to_application),
+            "run_tag": self.run_tag,
+            "path_to_test": str(self.path_to_test),
             "path_to_run": str(self.path_to_run),
+            "path_to_build": str(self.path_to_build),
+            "launch_user": self.launch_user,
+            "launch_host": self.launch_host,
+            "machine": self.machine,
             "scheduler": self.scheduler,
+            "scheduler_account": self.scheduler_account,
         }
 
 
@@ -201,7 +242,7 @@ class Event(_Record):
         run_id: Union[UUID, str],
         name: EventName,
         state: EventState,
-        occurred_at: Optional[Union[datetime, str]] = None,
+        time_utc: Optional[Union[datetime, str]] = None,
         details: Optional[dict] = None,
     ):
         if not isinstance(name, EventName):
@@ -210,7 +251,7 @@ class Event(_Record):
             raise TypeError("state must be an EventState")
 
         self.run_id = _to_uuid(run_id)
-        self.occurred_at = _resolve_occurred_at(occurred_at)
+        self.time_utc = _resolve_time_utc(time_utc)
         self.name: EventName = name
         self.state: EventState = state
         if details is not None:
@@ -223,7 +264,7 @@ class Event(_Record):
     def as_dict(self) -> dict:
         return {
             "run_id": str(self.run_id),
-            "occurred_at": to_utc_rfc3339_str(self.occurred_at),
+            "time_utc": to_utc_rfc3339_str(self.time_utc),
             "name": self.name.value,
             "state": self.state.value,
             "details": self.details,
@@ -235,7 +276,7 @@ class Metrics(_Record):
         self,
         run_id: Union[UUID, str],
         metrics: dict,
-        occurred_at: Optional[Union[datetime, str]] = None,
+        time_utc: Optional[Union[datetime, str]] = None,
     ):
         if not isinstance(metrics, dict):
             raise TypeError("metrics must be a dict (a JSON object)")
@@ -243,13 +284,13 @@ class Metrics(_Record):
         json.dumps(metrics)
 
         self.run_id = _to_uuid(run_id)
-        self.occurred_at = _resolve_occurred_at(occurred_at)
+        self.time_utc = _resolve_time_utc(time_utc)
         self.metrics: dict = metrics
 
     def as_dict(self) -> dict:
         return {
             "run_id": str(self.run_id),
-            "occurred_at": to_utc_rfc3339_str(self.occurred_at),
+            "time_utc": to_utc_rfc3339_str(self.time_utc),
             "metrics": self.metrics,
         }
 
@@ -321,7 +362,7 @@ def sort_events(events: Iterable[Event]) -> List[Event]:
     states: list = list(EventState)
     return sorted(
         events,
-        key=lambda e: (e.occurred_at, names.index(e.name), states.index(e.state)),
+        key=lambda e: (e.time_utc, names.index(e.name), states.index(e.state)),
     )
 
 

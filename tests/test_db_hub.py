@@ -86,7 +86,7 @@ def test_all_enabled_backends_are_created(both) -> None:
 
 def test_records_reach_every_backend(both, tmp_path: Path) -> None:
     hub = DBHub()
-    run = Run("app", "test", "/src", "/run")
+    run = Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
     hub.log_run(run)
     hub.log_event(Event(run.run_id, EventName.BUILD, EventState.STARTED))
     hub.log_metrics(Metrics(run.run_id, {"a": 1}))
@@ -111,7 +111,7 @@ def test_failing_backend_does_not_stop_the_others(both, caplog) -> None:
     hub = DBHub()
     failing = FailingBackend(OSError("disk on fire"))
     hub.db_backends.insert(0, failing)
-    run = Run("app", "test", "/src", "/run")
+    run = Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
 
     hub.log_run(run)
 
@@ -127,7 +127,7 @@ def test_failure_is_logged_for_every_stream(both, caplog) -> None:
     hub = DBHub()
     failing = FailingBackend(OSError("disk on fire"))
     hub.db_backends = [failing]
-    run = Run("app", "test", "/src", "/run")
+    run = Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
     hub.log_run(run)
     hub.log_event(Event(run.run_id, EventName.BUILD, EventState.STARTED))
     hub.log_metrics(Metrics(run.run_id, {}))
@@ -142,7 +142,7 @@ def test_failure_is_logged_for_every_stream(both, caplog) -> None:
 def test_unexpected_write_error_propagates(both) -> None:
     hub = DBHub()
     hub.db_backends.insert(0, FailingBackend(RuntimeError("boom")))
-    run = Run("app", "test", "/src", "/run")
+    run = Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
     with pytest.raises(RuntimeError, match="boom"):
         hub.log_run(run)
     assert hub.get_run(run.run_id) is None
@@ -151,13 +151,25 @@ def test_unexpected_write_error_propagates(both) -> None:
 def test_run_reads_prefer_sqlite_and_fall_back_to_text_file(both) -> None:
     hub = DBHub()
     sqlite, text_file = hub.db_backends
-    run = Run("from-text", "test", "/src", "/run")
+    run = Run("from-text", "test", "/src", "/run", "/build", "user", "host", "machine")
     text_file.log_run(run)
     stored = hub.get_run(run.run_id)
     assert stored is not None
     assert stored.application == "from-text"
 
-    sqlite.log_run(Run("from-sqlite", "test", "/src", "/run", run_id=run.run_id))
+    sqlite.log_run(
+        Run(
+            "from-sqlite",
+            "test",
+            "/src",
+            "/run",
+            "/build",
+            "user",
+            "host",
+            "machine",
+            run_id=run.run_id,
+        )
+    )
     stored = hub.get_run(run.run_id)
     assert stored is not None
     assert stored.application == "from-sqlite"
@@ -168,13 +180,43 @@ def test_filtered_run_query_falls_back_after_a_read_error(
 ) -> None:
     hub = DBHub()
     sqlite, text_file = hub.db_backends
-    matching = Run("app", "smoke", "/src", "/run", occurred_at="2026-01-01T01:00:00Z")
+    matching = Run(
+        "app",
+        "smoke",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-01T01:00:00Z",
+    )
     text_file.log_run(matching)
     text_file.log_run(
-        Run("app", "gpu", "/src", "/run", occurred_at=matching.occurred_at)
+        Run(
+            "app",
+            "gpu",
+            "/src",
+            "/run",
+            "/build",
+            "user",
+            "host",
+            "machine",
+            time_utc=matching.time_utc,
+        )
     )
     text_file.log_run(
-        Run("app", "smoke", "/src", "/run", occurred_at="2026-01-01T02:00:00Z")
+        Run(
+            "app",
+            "smoke",
+            "/src",
+            "/run",
+            "/build",
+            "user",
+            "host",
+            "machine",
+            time_utc="2026-01-01T02:00:00Z",
+        )
     )
 
     def fail_query(**kwargs):
@@ -182,8 +224,8 @@ def test_filtered_run_query_falls_back_after_a_read_error(
 
     monkeypatch.setattr(sqlite, "get_runs", fail_query)
     runs = hub.get_runs(
-        start=matching.occurred_at,
-        end=matching.occurred_at,
+        start=matching.time_utc,
+        end=matching.time_utc,
         application="app",
         test="smoke",
         limit=1,

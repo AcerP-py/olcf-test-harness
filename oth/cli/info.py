@@ -42,14 +42,20 @@ def info(args: ap.Namespace) -> None:
     oh.print(f"Application:  {run.application}")
     oh.print(f"Test:         {run.test}")
     oh.print(f"Status:       {label}")
-    oh.print(f"Started:      {local_time(run.occurred_at)}")
     if not args.all:
         return
 
+    oh.print(f"Started:      {local_time(run.time_utc)}")
     oh.print(f"Scheduler:    {run.scheduler or '-'}")
     oh.print(f"Job ID:       {job_id(events) or '-'}")
-    oh.print(f"App path:     {run.path_to_application}")
+    oh.print(f"Run tag:      {run.run_tag or '-'}")
+    oh.print(f"User:         {run.launch_user}")
+    oh.print(f"Host:         {run.launch_host}")
+    oh.print(f"Machine:      {run.machine}")
+    oh.print(f"Account:      {run.scheduler_account or '-'}")
+    oh.print(f"Test path:    {run.path_to_test}")
     oh.print(f"Run path:     {run.path_to_run}")
+    oh.print(f"Build path:   {run.path_to_build}")
 
     oh.print("\nEvents:")
     if events:
@@ -58,7 +64,7 @@ def info(args: ap.Namespace) -> None:
                 ("TIME", "EVENT", "STATE", "DETAILS"),
                 [
                     (
-                        local_time(e.occurred_at),
+                        local_time(e.time_utc),
                         e.name.value,
                         e.state.value,
                         "-" if e.details is None else json.dumps(e.details),

@@ -1,7 +1,9 @@
 """Builds, submits, and/or checks one instance of an application test."""
 
+import getpass
 import os
 import shutil
+import socket
 from pathlib import Path
 from uuid import UUID
 
@@ -48,10 +50,16 @@ def run_actions(apptest,
         try:
             db.log_run(Run(application=apptest.getNameOfApplication(),
                            test=apptest.getNameOfSubtest(),
-                           path_to_application=apptest.get_path_to_application(),
+                           path_to_test=apptest.get_path_to_test(),
                            path_to_run=apptest.get_path_to_runarchive(),
+                           path_to_build=apptest.get_path_to_workspace_build(),
+                           launch_user=getpass.getuser(),
+                           launch_host=socket.gethostname(),
+                           machine=get_config().machine_name,
                            run_id=run_id,
-                           scheduler=None if actions['run_local'] else get_config().scheduler_type))
+                           run_tag=get_config().system_log_tag,
+                           scheduler=None if actions['run_local'] else get_config().scheduler_type,
+                           scheduler_account=None if actions['run_local'] else (get_config().submit_acct or get_config().acct_id)))
         except ValueError as e:
             oh.log_error(f"The run is not logged to the database: {e}")
 

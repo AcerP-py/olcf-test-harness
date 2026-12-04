@@ -26,7 +26,7 @@ def db(tmp_path: Path, make_config) -> TextFileDatabase:
 
 @pytest.fixture
 def run(db: TextFileDatabase) -> Run:
-    r = Run("app", "test", "/src", "/run")
+    r = Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
     db.log_run(r)
     return r
 
@@ -76,7 +76,7 @@ def test_duplicate_run(db: TextFileDatabase, run: Run) -> None:
 
 
 def test_run_retry_after_crash_between_mkdir_and_info(db: TextFileDatabase) -> None:
-    r = Run("app", "test", "/src", "/run")
+    r = Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
     run_directory(db, r).mkdir(parents=True)
     db.log_run(r)
     assert (run_directory(db, r) / "info.json").is_file()
@@ -112,7 +112,11 @@ def test_duplicate_event_does_not_block_other_records(
 
 
 def test_event_for_unknown_run(db: TextFileDatabase) -> None:
-    e = Event(Run("a", "t", "/s", "/r").run_id, EventName.BUILD, EventState.STARTED)
+    e = Event(
+        Run("a", "t", "/s", "/r", "/build", "user", "host", "machine").run_id,
+        EventName.BUILD,
+        EventState.STARTED,
+    )
     with pytest.raises(DatabaseRunNotFoundError):
         db.log_event(e)
     assert not any(p.is_dir() for p in db.path.iterdir())
@@ -142,23 +146,55 @@ def test_get_run_round_trip(db: TextFileDatabase, run: Run) -> None:
 
 
 def test_get_runs_filters_orders_and_limits(db: TextFileDatabase) -> None:
-    older = Run("app", "one", "/src", "/run", occurred_at="2026-01-01T00:00:00Z")
-    newest = Run("app", "two", "/src", "/run", occurred_at="2026-01-03T00:00:00Z")
-    middle = Run("other", "one", "/src", "/run", occurred_at="2026-01-02T00:00:00Z")
+    older = Run(
+        "app",
+        "one",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-01T00:00:00Z",
+    )
+    newest = Run(
+        "app",
+        "two",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-03T00:00:00Z",
+    )
+    middle = Run(
+        "other",
+        "one",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-02T00:00:00Z",
+    )
     for item in (older, newest, middle):
         db.log_run(item)
 
     assert record_dicts(db.get_runs()) == record_dicts([newest, middle, older])
     assert record_dicts(db.get_runs(application="app")) == record_dicts([newest, older])
     assert record_dicts(db.get_runs(test="one")) == record_dicts([middle, older])
-    assert record_dicts(db.get_runs(start=middle.occurred_at)) == record_dicts(
+    assert record_dicts(db.get_runs(start=middle.time_utc)) == record_dicts(
         [newest, middle]
     )
     assert record_dicts(db.get_runs(limit=1)) == record_dicts([newest])
 
 
 def test_get_runs_skips_directory_without_run_record(db: TextFileDatabase) -> None:
-    run_directory(db, Run("app", "test", "/src", "/run")).mkdir(parents=True)
+    run_directory(
+        db, Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
+    ).mkdir(parents=True)
     assert db.get_runs() == []
 
 
@@ -170,29 +206,41 @@ def test_time_index_uses_utc_hours_and_checks_exact_bounds(
         "smoke",
         "/src",
         "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
         run_id="01800000-0000-7000-8000-000000000001",
-        occurred_at="2026-01-01T01:00:00Z",
+        time_utc="2026-01-01T01:00:00Z",
     )
     just_after = Run(
         "app",
         "smoke",
         "/src",
         "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
         run_id="01800000-0000-7000-8000-000000000002",
-        occurred_at=boundary.occurred_at + timedelta(microseconds=1),
+        time_utc=boundary.time_utc + timedelta(microseconds=1),
     )
     outside_hour = Run(
         "app",
         "smoke",
         "/src",
         "/run",
-        occurred_at=boundary.occurred_at - timedelta(microseconds=1),
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc=boundary.time_utc - timedelta(microseconds=1),
     )
     for item in (outside_hour, just_after, boundary):
         db.log_run(item)
 
     assert run_directory(db, boundary).parent != run_directory(db, just_after).parent
-    index = db.path / "__index_occurred_at__" / "2026-01-01T01"
+    index = db.path / "__index_time_utc__" / "2026-01-01T01"
     link = index / str(boundary.run_id)
     assert link.is_symlink()
     assert link.resolve() == run_directory(db, boundary)
@@ -205,7 +253,7 @@ def test_time_index_uses_utc_hours_and_checks_exact_bounds(
         return get_run(run_id)
 
     monkeypatch.setattr(db, "get_run", track_read)
-    query_time = boundary.occurred_at.astimezone(timezone(timedelta(hours=-5)))
+    query_time = boundary.time_utc.astimezone(timezone(timedelta(hours=-5)))
     assert record_dicts(db.get_runs(start=query_time, end=query_time)) == [
         boundary.as_dict()
     ]
@@ -215,8 +263,18 @@ def test_time_index_uses_utc_hours_and_checks_exact_bounds(
 def test_index_link_without_run_record_is_skipped_until_retry(
     db: TextFileDatabase, monkeypatch
 ) -> None:
-    run = Run("app", "smoke", "/src", "/run", occurred_at="2026-01-01T01:00:00Z")
-    link = db.path / "__index_occurred_at__" / "2026-01-01T01" / str(run.run_id)
+    run = Run(
+        "app",
+        "smoke",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-01T01:00:00Z",
+    )
+    link = db.path / "__index_time_utc__" / "2026-01-01T01" / str(run.run_id)
 
     def fail_create(*args):
         raise OSError("interrupted before info.json")
@@ -226,10 +284,10 @@ def test_index_link_without_run_record_is_skipped_until_retry(
         with pytest.raises(OSError, match="interrupted"):
             db.log_run(run)
     assert link.is_symlink()
-    assert db.get_runs(start=run.occurred_at) == []
+    assert db.get_runs(start=run.time_utc) == []
 
     db.log_run(run)
-    assert record_dicts(db.get_runs(start=run.occurred_at)) == [run.as_dict()]
+    assert record_dicts(db.get_runs(start=run.time_utc)) == [run.as_dict()]
 
 
 def test_get_event_and_events_round_trip(db: TextFileDatabase, run: Run) -> None:
@@ -288,7 +346,7 @@ def test_corrupt_metrics_record_raises_clear_error(
     db: TextFileDatabase, run: Run
 ) -> None:
     path = run_directory(db, run) / "metrics.json"
-    path.write_text('{"occurred_at":"2026-01-01T00:00:00Z"}')
+    path.write_text('{"time_utc":"2026-01-01T00:00:00Z"}')
     with pytest.raises(DatabaseCorruptedRecordError) as error:
         db.get_metrics(run.run_id)
     assert str(path) in str(error.value)
@@ -304,3 +362,12 @@ def test_duplicate_after_partial_write_is_not_repaired(
     assert path.read_text() == "{"
     with pytest.raises(DatabaseCorruptedRecordError):
         db.get_metrics(run.run_id)
+
+
+def test_optional_run_fields_round_trip(db: TextFileDatabase) -> None:
+    run = Run(
+        "app", "test", "/t", "/r", "/b", "u", "h", "m",
+        run_tag="tag", scheduler="slurm", scheduler_account="acct",
+    )  # fmt: skip
+    db.log_run(run)
+    assert db.get_run(run.run_id).as_dict() == run.as_dict()  # type: ignore[union-attr]

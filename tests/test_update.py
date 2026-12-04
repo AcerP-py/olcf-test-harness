@@ -105,6 +105,10 @@ def make_run(
         "test",
         "/a",
         f"/a/test/Run_Archive/{run_id}",
+        "/build",
+        "user",
+        "host",
+        "machine",
         run_id=run_id,
         scheduler=scheduler,
     )

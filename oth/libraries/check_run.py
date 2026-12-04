@@ -168,7 +168,7 @@ def check_apptest(apptest) -> int:
 def check_run(run_id: Union[UUID, str]) -> int:
     """Check the run with this id, which must be in the database.
 
-    The tests root is the parent of the run's application directory, and the run
+    The tests root is two levels above the run's test directory, and the run
     archive root is found from the path of the run."""
     run = get_db_hub().get_run(run_id)
     if run is None:
@@ -177,7 +177,7 @@ def check_run(run_id: Union[UUID, str]) -> int:
 
     # <run_archive_root>/<app>/<test>/Run_Archive/<run id>
     get_config().set_config_override(
-        "path_to_tests", str(run.path_to_application.parent)
+        "path_to_tests", str(run.path_to_test.parent.parent)
     )
     get_config().set_config_override(
         "path_to_run_archive", str(run.path_to_run.parents[3])

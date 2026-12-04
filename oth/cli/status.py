@@ -63,7 +63,7 @@ def status(args: ap.Namespace) -> None:
                 str(run.run_id),
                 run.application,
                 run.test,
-                local_time(run.occurred_at),
+                local_time(run.time_utc),
                 label,
                 run.scheduler or "-",
                 job_id(events) or "-",

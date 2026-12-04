@@ -30,7 +30,7 @@ def db(tmp_path: Path, make_config) -> SQLiteDatabase:
 
 @pytest.fixture
 def run(db: SQLiteDatabase) -> Run:
-    r = Run("app", "test", "/src", "/run")
+    r = Run("app", "test", "/src", "/run", "/build", "user", "host", "machine")
     db.log_run(r)
     return r
 
@@ -58,15 +58,15 @@ def event(run: Run, name: EventName, state: EventState, at: str) -> Event:
 
 def stored_event(db: SQLiteDatabase, run: Run, name: EventName) -> Tuple[str, str]:
     # The view formats the integer microseconds as RFC 3339
-    state, occurred_at = rows(
+    state, time_utc = rows(
         db,
-        "SELECT state, occurred_at FROM v_events WHERE run_id = ? AND name = ?",
+        "SELECT state, time_utc FROM v_events WHERE run_id = ? AND name = ?",
         str(run.run_id),
         name.value,
     )[0]
     assert isinstance(state, str)
-    assert isinstance(occurred_at, str)
-    return state, occurred_at
+    assert isinstance(time_utc, str)
+    return state, time_utc
 
 
 def test_creates_parent_directory_and_schema(db: SQLiteDatabase) -> None:
@@ -99,11 +99,17 @@ def test_log_run(db: SQLiteDatabase, run: Run) -> None:
     assert rows(db, "SELECT * FROM v_runs") == [
         (
             str(run.run_id),
-            run.as_dict()["occurred_at"],
+            run.as_dict()["time_utc"],
             "app",
             "test",
+            None,
             "/src",
             "/run",
+            "/build",
+            "user",
+            "host",
+            "machine",
+            None,
             None,
         )
     ]
@@ -116,25 +122,55 @@ def test_get_run_round_trip(db: SQLiteDatabase, run: Run) -> None:
 
 
 def test_get_runs_filters_orders_and_limits(db: SQLiteDatabase) -> None:
-    older = Run("app", "one", "/src", "/run", occurred_at="2026-01-01T00:00:00Z")
-    newest = Run("app", "two", "/src", "/run", occurred_at="2026-01-03T00:00:00Z")
-    middle = Run("other", "one", "/src", "/run", occurred_at="2026-01-02T00:00:00Z")
+    older = Run(
+        "app",
+        "one",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-01T00:00:00Z",
+    )
+    newest = Run(
+        "app",
+        "two",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-03T00:00:00Z",
+    )
+    middle = Run(
+        "other",
+        "one",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-02T00:00:00Z",
+    )
     for item in (older, newest, middle):
         db.log_run(item)
 
     assert record_dicts(db.get_runs()) == record_dicts([newest, middle, older])
     assert record_dicts(db.get_runs(application="app")) == record_dicts([newest, older])
     assert record_dicts(db.get_runs(test="one")) == record_dicts([middle, older])
-    assert record_dicts(db.get_runs(start=middle.occurred_at)) == record_dicts(
+    assert record_dicts(db.get_runs(start=middle.time_utc)) == record_dicts(
         [newest, middle]
     )
-    assert record_dicts(db.get_runs(end=middle.occurred_at)) == record_dicts(
+    assert record_dicts(db.get_runs(end=middle.time_utc)) == record_dicts(
         [middle, older]
     )
     assert record_dicts(
         db.get_runs(
-            start=older.occurred_at,
-            end=middle.occurred_at,
+            start=older.time_utc,
+            end=middle.time_utc,
             application="app",
             test="one",
             limit=1,
@@ -145,7 +181,17 @@ def test_get_runs_filters_orders_and_limits(db: SQLiteDatabase) -> None:
 
 
 def test_duplicate_run_changes_nothing(db: SQLiteDatabase, run: Run) -> None:
-    other = Run("other", "test", "/src", "/run", run_id=run.run_id)
+    other = Run(
+        "other",
+        "test",
+        "/src",
+        "/run",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        run_id=run.run_id,
+    )
     with pytest.raises(DatabaseDuplicateRecordError):
         db.log_run(other)
     assert rows(db, "SELECT application FROM runs") == [("app",)]
@@ -169,6 +215,10 @@ def test_duplicate_run_keeps_original_record_and_scheduler(
         "replacement",
         "/other",
         "/other-run",
+        "/build",
+        "user",
+        "host",
+        "machine",
         run_id=run.run_id,
         scheduler="new-scheduler",
     )
@@ -283,7 +333,7 @@ def test_get_events_returns_all_states_in_event_order(
 
 
 def test_event_for_unknown_run(db: SQLiteDatabase) -> None:
-    other = Run("a", "t", "/s", "/r")
+    other = Run("a", "t", "/s", "/r", "/build", "user", "host", "machine")
     with pytest.raises(DatabaseRunNotFoundError):
         db.log_event(Event(other.run_id, EventName.BUILD, EventState.STARTED))
     assert rows(db, "SELECT * FROM events") == []
@@ -292,8 +342,8 @@ def test_event_for_unknown_run(db: SQLiteDatabase) -> None:
 def test_metrics(db: SQLiteDatabase, run: Run) -> None:
     m = Metrics(run.run_id, {"duration_seconds": 42.7})
     db.log_metrics(m)
-    assert rows(db, "SELECT run_id, occurred_at, metrics FROM v_metrics") == [
-        (str(run.run_id), m.as_dict()["occurred_at"], '{"duration_seconds": 42.7}')
+    assert rows(db, "SELECT run_id, time_utc, metrics FROM v_metrics") == [
+        (str(run.run_id), m.as_dict()["time_utc"], '{"duration_seconds": 42.7}')
     ]
 
 
@@ -315,7 +365,7 @@ def test_duplicate_metrics_leave_original_untouched(
 
 
 def test_metrics_for_unknown_run(db: SQLiteDatabase) -> None:
-    other = Run("a", "t", "/s", "/r")
+    other = Run("a", "t", "/s", "/r", "/build", "user", "host", "machine")
     with pytest.raises(DatabaseRunNotFoundError):
         db.log_metrics(Metrics(other.run_id, {"a": 1}))
     assert rows(db, "SELECT * FROM metrics") == []
@@ -347,14 +397,24 @@ def test_raw_tables_store_compact_values(db: SQLiteDatabase, run: Run) -> None:
     db.log_event(
         event(run, EventName.BUILD, EventState.STARTED, "2026-01-01T00:00:00.000001Z")
     )
-    raw_run = rows(db, "SELECT run_id, occurred_at FROM runs")[0]
+    raw_run = rows(db, "SELECT run_id, time_utc FROM runs")[0]
     assert raw_run[0] == run.run_id.bytes
     assert isinstance(raw_run[1], int)
-    assert rows(db, "SELECT occurred_at FROM events") == [(1767225600000001,)]
+    assert rows(db, "SELECT time_utc FROM events") == [(1767225600000001,)]
 
 
 def test_microsecond_precision_round_trips(db: SQLiteDatabase) -> None:
-    run = Run("app", "t", "/s", "/r", occurred_at="2026-01-01T00:00:00.999999Z")
+    run = Run(
+        "app",
+        "t",
+        "/s",
+        "/r",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        time_utc="2026-01-01T00:00:00.999999Z",
+    )
     db.log_run(run)
     assert record_dict(db.get_run(run.run_id)) == run.as_dict()
 
@@ -370,15 +430,15 @@ def _plan(db: SQLiteDatabase, where: str, params: tuple) -> str:
         for row in rows(
             db,
             "EXPLAIN QUERY PLAN SELECT run_id FROM runs "
-            f"{where} ORDER BY occurred_at DESC, run_id DESC LIMIT 5",
+            f"{where} ORDER BY time_utc DESC, run_id DESC LIMIT 5",
             *params,
         )
     )
 
 
 def test_get_runs_time_query_uses_index_without_sorting(db: SQLiteDatabase) -> None:
-    plan = _plan(db, "WHERE occurred_at >= ?", (0,))
-    assert "idx_runs_occurred_at" in plan
+    plan = _plan(db, "WHERE time_utc >= ?", (0,))
+    assert "idx_runs_time_utc" in plan
     assert "TEMP B-TREE" not in plan
 
 
@@ -386,7 +446,17 @@ def test_get_runs_application_test_query_uses_index_without_sorting(
     db: SQLiteDatabase,
 ) -> None:
     plan = _plan(
-        db, "WHERE application = ? AND test = ? AND occurred_at >= ?", ("a", "t", 0)
+        db, "WHERE application = ? AND test = ? AND time_utc >= ?", ("a", "t", 0)
     )
-    assert "idx_runs_application_test_occurred_at" in plan
+    assert "idx_runs_application_test_time_utc" in plan
     assert "TEMP B-TREE" not in plan
+
+
+def test_optional_run_fields_round_trip(db: SQLiteDatabase) -> None:
+    run = Run(
+        "app", "test", "/t", "/r", "/b", "u", "h", "m",
+        run_tag="tag", scheduler="slurm", scheduler_account="acct",
+    )  # fmt: skip
+    db.log_run(run)
+    assert record_dict(db.get_run(run.run_id)) == run.as_dict()
+    assert record_dict(db.get_runs()[0]) == run.as_dict()

@@ -121,10 +121,10 @@ def test_uuid7_rejects_out_of_range_time(seconds: float, monkeypatch) -> None:
 
 def test_run_defaults() -> None:
     before = datetime.now(timezone.utc)
-    r = Run("app", "test", "src", "run")
+    r = Run("app", "test", "src", "run", "/build", "user", "host", "machine")
     assert r.run_id.version == 7
-    assert before <= r.occurred_at <= datetime.now(timezone.utc)
-    assert r.path_to_application.is_absolute()
+    assert before <= r.time_utc <= datetime.now(timezone.utc)
+    assert r.path_to_test.is_absolute()
     assert r.path_to_run.is_absolute()
 
 
@@ -134,31 +134,64 @@ def test_run_as_dict() -> None:
         "test",
         "/src",
         Path("/run"),
+        "/build",
+        "user",
+        "host",
+        "machine",
         run_id="550e8400-e29b-41d4-a716-446655440000",
-        occurred_at="2026-11-06T14:30:00Z",
+        time_utc="2026-11-06T14:30:00Z",
+        run_tag="tag",
+        scheduler="slurm",
+        scheduler_account="acct",
     )
     assert r.as_dict() == {
         "run_id": "550e8400-e29b-41d4-a716-446655440000",
-        "occurred_at": "2026-11-06T14:30:00.000000Z",
+        "time_utc": "2026-11-06T14:30:00.000000Z",
         "application": "app",
         "test": "test",
-        "path_to_application": "/src",
+        "run_tag": "tag",
+        "path_to_test": "/src",
         "path_to_run": "/run",
-        "scheduler": None,
+        "path_to_build": "/build",
+        "launch_user": "user",
+        "launch_host": "host",
+        "machine": "machine",
+        "scheduler": "slurm",
+        "scheduler_account": "acct",
     }
     assert json.loads(r.as_json()) == r.as_dict()
 
 
 def test_run_id_is_normalized() -> None:
-    r = Run("a", "t", "/s", "/r", run_id="550E8400-E29B-41D4-A716-446655440000")
+    r = Run(
+        "a",
+        "t",
+        "/s",
+        "/r",
+        "/build",
+        "user",
+        "host",
+        "machine",
+        run_id="550E8400-E29B-41D4-A716-446655440000",
+    )
     assert r.as_dict()["run_id"] == "550e8400-e29b-41d4-a716-446655440000"
 
 
 def test_run_id_must_be_a_uuid() -> None:
     with pytest.raises(ValueError):
-        Run("a", "t", "/s", "/r", run_id="not-a-uuid")
+        Run(
+            "a",
+            "t",
+            "/s",
+            "/r",
+            "/build",
+            "user",
+            "host",
+            "machine",
+            run_id="not-a-uuid",
+        )
     with pytest.raises(TypeError):
-        Run("a", "t", "/s", "/r", run_id=42)  # type: ignore[arg-type]
+        Run("a", "t", "/s", "/r", "/build", "user", "host", "machine", run_id=42)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
@@ -166,7 +199,7 @@ def test_run_id_must_be_a_uuid() -> None:
     [
         {"application": "a" * 256},
         {"test": "t" * 256},
-        {"path_to_application": "/" + "p" * 2048},
+        {"path_to_test": "/" + "p" * 2048},
         {"path_to_run": "/" + "p" * 2048},
     ],
 )
@@ -174,8 +207,12 @@ def test_run_rejects_values_over_the_length_limit(kwargs: dict) -> None:
     args = {
         "application": "a",
         "test": "t",
-        "path_to_application": "/s",
+        "path_to_test": "/s",
         "path_to_run": "/r",
+        "path_to_build": "/b",
+        "launch_user": "u",
+        "launch_host": "h",
+        "machine": "m",
     }
     args.update(kwargs)
     with pytest.raises(ValueError, match="maximum"):
@@ -183,11 +220,11 @@ def test_run_rejects_values_over_the_length_limit(kwargs: dict) -> None:
 
 
 def test_run_accepts_values_at_the_length_limit() -> None:
-    Run("a" * 255, "t" * 255, "/s", "/r")
+    Run("a" * 255, "t" * 255, "/s", "/r", "/build", "user", "host", "machine")
 
 
 def test_run_length_limit_counts_characters_not_bytes() -> None:
-    Run("é" * 255, "t", "/s", "/r")
+    Run("é" * 255, "t", "/s", "/r", "/build", "user", "host", "machine")
 
 
 def test_event_as_dict() -> None:
@@ -199,7 +236,7 @@ def test_event_as_dict() -> None:
     )
     assert e.as_dict() == {
         "run_id": "550e8400-e29b-41d4-a716-446655440000",
-        "occurred_at": "2026-11-06T14:32:00.000000Z",
+        "time_utc": "2026-11-06T14:32:00.000000Z",
         "name": "BUILD",
         "state": "STARTED",
         "details": None,
@@ -223,7 +260,7 @@ def test_metrics_as_dict() -> None:
     m = Metrics(uuid7(), {"a": 1, "b": [1.5, None]}, "2026-11-06T15:00:00Z")
     d = m.as_dict()
     assert d["metrics"] == {"a": 1, "b": [1.5, None]}
-    assert d["occurred_at"] == "2026-11-06T15:00:00.000000Z"
+    assert d["time_utc"] == "2026-11-06T15:00:00.000000Z"
 
 
 def test_metrics_must_be_a_dict() -> None:
@@ -240,3 +277,10 @@ def test_record_str_and_repr() -> None:
     e = Event(uuid7(), EventName.CHECK, EventState.FAILED)
     assert str(e) == e.as_json()
     assert repr(e) == f"Event({e.as_json()})"
+
+
+def test_run_optional_fields_default_to_none() -> None:
+    r = Run("a", "t", "/s", "/r", "/b", "u", "h", "m", run_tag="", scheduler="")
+    assert r.run_tag is None
+    assert r.scheduler is None
+    assert r.scheduler_account is None

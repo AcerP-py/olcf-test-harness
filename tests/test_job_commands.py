@@ -136,7 +136,17 @@ def make_run(
         script.chmod(0o755)
     if metrics:
         (run_dir / "metrics.txt").write_text(metrics)
-    run = Run("app", "test", app_dir, run_dir, run_id=RUN_ID)
+    run = Run(
+        "app",
+        "test",
+        app_dir / "test",
+        run_dir,
+        "/build",
+        "user",
+        "host",
+        "machine",
+        run_id=RUN_ID,
+    )
     get_db_hub().log_run(run)
     return run
 

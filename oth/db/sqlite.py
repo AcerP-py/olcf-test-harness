@@ -62,15 +62,36 @@ class SQLiteDatabase(DatabaseBackend):
     # Seconds to wait for another process's write lock
     _BUSY_TIMEOUT: float = 30.0
 
+    # The columns of the runs table after run_id and time_utc, in the order of Run
+    _RUN_FIELDS: Tuple[str, ...] = (
+        "application",
+        "test",
+        "run_tag",
+        "path_to_test",
+        "path_to_run",
+        "path_to_build",
+        "launch_user",
+        "launch_host",
+        "machine",
+        "scheduler",
+        "scheduler_account",
+    )
+
     _SCHEMA: str = """
 CREATE TABLE IF NOT EXISTS runs (
     run_id              BLOB PRIMARY KEY CHECK (length(run_id) = 16),
-    occurred_at         INTEGER NOT NULL,
+    time_utc            INTEGER NOT NULL,
     application         TEXT NOT NULL,
     test                TEXT NOT NULL,
-    path_to_application TEXT NOT NULL,
+    run_tag             TEXT,
+    path_to_test        TEXT NOT NULL,
     path_to_run         TEXT NOT NULL,
-    scheduler           TEXT
+    path_to_build       TEXT NOT NULL,
+    launch_user         TEXT NOT NULL,
+    launch_host         TEXT NOT NULL,
+    machine             TEXT NOT NULL,
+    scheduler           TEXT,
+    scheduler_account   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -81,7 +102,7 @@ CREATE TABLE IF NOT EXISTS events (
     state       TEXT NOT NULL CHECK (
         state IN ('STARTED', 'COMPLETED', 'FAILED')
     ),
-    occurred_at INTEGER NOT NULL,
+    time_utc INTEGER NOT NULL,
     details     TEXT CHECK (
         details IS NULL OR json_valid(details)
     ),
@@ -95,7 +116,7 @@ CREATE TABLE IF NOT EXISTS events (
 
 CREATE TABLE IF NOT EXISTS metrics (
     run_id      BLOB PRIMARY KEY,
-    occurred_at INTEGER NOT NULL,
+    time_utc INTEGER NOT NULL,
     metrics     TEXT NOT NULL CHECK (
         json_valid(metrics)
     ),
@@ -105,33 +126,34 @@ CREATE TABLE IF NOT EXISTS metrics (
         ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_runs_occurred_at
-    ON runs(occurred_at DESC, run_id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_time_utc
+    ON runs(time_utc DESC, run_id DESC);
 
-CREATE INDEX IF NOT EXISTS idx_runs_application_test_occurred_at
-    ON runs(application, test, occurred_at DESC, run_id DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_application_test_time_utc
+    ON runs(application, test, time_utc DESC, run_id DESC);
 
 -- Readable forms for use from the sqlite3 shell. The tables store run_id as 16
 -- bytes and times as integer microseconds since the Unix epoch, UTC.
 CREATE VIEW IF NOT EXISTS v_runs AS
 SELECT
     {uuid} AS run_id,
-    {time} AS occurred_at,
-    application, test, path_to_application, path_to_run, scheduler
+    {time} AS time_utc,
+    application, test, run_tag, path_to_test, path_to_run, path_to_build,
+    launch_user, launch_host, machine, scheduler, scheduler_account
 FROM runs;
 
 CREATE VIEW IF NOT EXISTS v_events AS
 SELECT
     {uuid} AS run_id,
     name, state,
-    {time} AS occurred_at,
+    {time} AS time_utc,
     details
 FROM events;
 
 CREATE VIEW IF NOT EXISTS v_metrics AS
 SELECT
     {uuid} AS run_id,
-    {time} AS occurred_at,
+    {time} AS time_utc,
     metrics
 FROM metrics;
 """.format(
@@ -141,8 +163,8 @@ FROM metrics;
             " || '-' || substr(hex(run_id), 21))"
         ),
         time=(
-            "strftime('%Y-%m-%dT%H:%M:%S', occurred_at / 1000000, 'unixepoch')"
-            " || printf('.%06dZ', occurred_at % 1000000)"
+            "strftime('%Y-%m-%dT%H:%M:%S', time_utc / 1000000, 'unixepoch')"
+            " || printf('.%06dZ', time_utc % 1000000)"
         ),
     )
 
@@ -242,17 +264,12 @@ FROM metrics;
         with self._transaction() as conn:
             self._insert(
                 conn,
-                "INSERT INTO runs (run_id, occurred_at, application, test, "
-                "path_to_application, path_to_run, scheduler) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO runs (run_id, time_utc, {', '.join(self._RUN_FIELDS)}) "
+                f"VALUES (?, ?{', ?' * len(self._RUN_FIELDS)})",
                 (
                     _blob(run.run_id),
-                    _to_micros(run.occurred_at),
-                    record["application"],
-                    record["test"],
-                    record["path_to_application"],
-                    record["path_to_run"],
-                    record["scheduler"],
+                    _to_micros(run.time_utc),
+                    *(record[field] for field in self._RUN_FIELDS),
                 ),
                 run.as_json(),
                 "runs",
@@ -266,13 +283,13 @@ FROM metrics;
             self._require_run(conn, event.run_id)
             self._insert(
                 conn,
-                "INSERT INTO events (run_id, name, state, occurred_at, details) "
+                "INSERT INTO events (run_id, name, state, time_utc, details) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (
                     _blob(event.run_id),
                     record["name"],
                     record["state"],
-                    _to_micros(event.occurred_at),
+                    _to_micros(event.time_utc),
                     None
                     if record["details"] is None
                     else json.dumps(record["details"]),
@@ -292,10 +309,10 @@ FROM metrics;
             self._require_run(conn, metrics.run_id)
             self._insert(
                 conn,
-                "INSERT INTO metrics (run_id, occurred_at, metrics) VALUES (?, ?, ?)",
+                "INSERT INTO metrics (run_id, time_utc, metrics) VALUES (?, ?, ?)",
                 (
                     _blob(metrics.run_id),
-                    _to_micros(metrics.occurred_at),
+                    _to_micros(metrics.time_utc),
                     json.dumps(record["metrics"]),
                 ),
                 metrics.as_json(),
@@ -309,21 +326,20 @@ FROM metrics;
 
     def get_run(self, run_id: Union[UUID, str]) -> Optional[Run]:
         rows: list = self._fetch(
-            "SELECT occurred_at, application, test, path_to_application, "
-            "path_to_run, scheduler FROM runs WHERE run_id = ?",
+            f"SELECT run_id, time_utc, {', '.join(self._RUN_FIELDS)} "
+            "FROM runs WHERE run_id = ?",
             (_blob(run_id),),
         )
-        if not rows:
-            return None
-        occurred_at, application, test, path_app, path_run, scheduler = rows[0]
+        return self._to_run(rows[0]) if rows else None
+
+    @staticmethod
+    def _to_run(row: tuple) -> Run:
+        """A run from a row of run_id, time_utc, and then the ``_RUN_FIELDS``."""
+        run_id, time_utc, *fields = row
         return Run(
-            application,
-            test,
-            path_app,
-            path_run,
-            run_id=run_id,
-            occurred_at=_from_micros(occurred_at),
-            scheduler=scheduler,
+            **dict(zip(SQLiteDatabase._RUN_FIELDS, fields)),
+            run_id=UUID(bytes=run_id),
+            time_utc=_from_micros(time_utc),
         )
 
     def get_runs(
@@ -337,10 +353,10 @@ FROM metrics;
         conditions: List[str] = []
         params: list = []
         if start is not None:
-            conditions.append("occurred_at >= ?")
+            conditions.append("time_utc >= ?")
             params.append(_to_micros(start))
         if end is not None:
-            conditions.append("occurred_at <= ?")
+            conditions.append("time_utc <= ?")
             params.append(_to_micros(end))
         if application is not None:
             conditions.append("application = ?")
@@ -349,37 +365,15 @@ FROM metrics;
             conditions.append("test = ?")
             params.append(test)
 
-        query: str = (
-            "SELECT run_id, occurred_at, application, test, path_to_application, "
-            "path_to_run, scheduler FROM runs"
-        )
+        query: str = f"SELECT run_id, time_utc, {', '.join(self._RUN_FIELDS)} FROM runs"
         if conditions:
             query += " WHERE " + " AND ".join(conditions)
-        query += " ORDER BY occurred_at DESC, run_id DESC"
+        query += " ORDER BY time_utc DESC, run_id DESC"
         if limit is not None:
             query += " LIMIT ?"
             params.append(limit)
 
-        runs = [
-            Run(
-                application=application_,
-                test=test_,
-                path_to_application=path_app,
-                path_to_run=path_run,
-                run_id=UUID(bytes=run_id),
-                occurred_at=_from_micros(occurred_at),
-                scheduler=scheduler,
-            )
-            for (
-                run_id,
-                occurred_at,
-                application_,
-                test_,
-                path_app,
-                path_run,
-                scheduler,
-            ) in self._fetch(query, tuple(params))
-        ]
+        runs = [self._to_run(row) for row in self._fetch(query, tuple(params))]
         oh.log_debug(
             f"SQLite database at {self.path} returned {len(runs)} runs "
             f"(start={start}, end={end}, application={application!r}, "
@@ -395,7 +389,7 @@ FROM metrics;
     ) -> Optional[Event]:
         name, state = _to_event_name(name), _to_event_state(state)
         rows: list = self._fetch(
-            "SELECT occurred_at, details FROM events "
+            "SELECT time_utc, details FROM events "
             "WHERE run_id = ? AND name = ? AND state = ?",
             (_blob(run_id), name.value, state.value),
         )
@@ -405,13 +399,13 @@ FROM metrics;
             run_id,
             name,
             state,
-            occurred_at=_from_micros(rows[0][0]),
+            time_utc=_from_micros(rows[0][0]),
             details=self._load_details(rows[0][1]),
         )
 
     def get_events(self, run_id: Union[UUID, str]) -> List[Event]:
         rows: list = self._fetch(
-            "SELECT name, state, occurred_at, details FROM events WHERE run_id = ?",
+            "SELECT name, state, time_utc, details FROM events WHERE run_id = ?",
             (_blob(run_id),),
         )
         events = sort_events(
@@ -419,10 +413,10 @@ FROM metrics;
                 run_id,
                 EventName(name),
                 EventState(state),
-                occurred_at=_from_micros(occurred_at),
+                time_utc=_from_micros(time_utc),
                 details=self._load_details(details),
             )
-            for name, state, occurred_at, details in rows
+            for name, state, time_utc, details in rows
         )
         oh.log_debug(
             f"SQLite database at {self.path} found {len(events)} events for run {run_id}"
@@ -431,11 +425,11 @@ FROM metrics;
 
     def get_metrics(self, run_id: Union[UUID, str]) -> Optional[Metrics]:
         rows: list = self._fetch(
-            "SELECT occurred_at, metrics FROM metrics WHERE run_id = ?",
+            "SELECT time_utc, metrics FROM metrics WHERE run_id = ?",
             (_blob(run_id),),
         )
         if not rows:
             return None
         return Metrics(
-            run_id, json.loads(rows[0][1]), occurred_at=_from_micros(rows[0][0])
+            run_id, json.loads(rows[0][1]), time_utc=_from_micros(rows[0][0])
         )
