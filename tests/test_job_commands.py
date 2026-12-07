@@ -27,8 +27,6 @@ def job_environment(monkeypatch, tmp_path) -> None:
     """The environment that the command prefix gives a job."""
     for name, value in {
         "OTHCTL_USE_CONFIG_FILE": "0",
-        "OTHCTL_SCHEDULER_TYPE": "slurm",
-        "OTHCTL_PATH_TO_TESTS": str(tmp_path / "tests"),
         "OTHCTL_DB_SQLITE_ENABLE": "1",
         "OTHCTL_DB_SQLITE_PATH": str(tmp_path / "oth.sqlite"),
         "OTHCTL_DB_TF_ENABLE": "0",
@@ -36,9 +34,7 @@ def job_environment(monkeypatch, tmp_path) -> None:
         monkeypatch.setenv(name, value)
 
 
-def test_prefix_names_interpreter_databases_and_scheduler(
-    make_config, tmp_path
-) -> None:
+def test_prefix_names_interpreter_and_databases(make_config, tmp_path) -> None:
     cfg = make_config(
         {
             "OTHCTL_DB_TF_ENABLE": "1",
@@ -49,9 +45,10 @@ def test_prefix_names_interpreter_databases_and_scheduler(
     prefix = job_commands.command_prefix(cfg)
     assert prefix.endswith(sys.executable)
     assert str(cfg.harness_dir) in prefix
-    assert f"OTHCTL_PATH_TO_TESTS={cfg.path_to_tests}" in prefix
-    assert f"OTHCTL_PATH_TO_RUN_ARCHIVE={cfg.path_to_run_archive}" in prefix
-    assert "OTHCTL_SCHEDULER_TYPE=slurm" in prefix
+    # the run's scheduler and paths are in the database
+    for name in ("SCHEDULER_TYPE", "PATH_TO_TESTS", "PATH_TO_RUN_ARCHIVE"):
+        assert f"OTHCTL_{name}" not in prefix
+    assert "OTHCTL_LOG_LEVEL=WARNING" in prefix
     assert "OTHCTL_DB_TF_ENABLE=1" in prefix
     assert f"OTHCTL_DB_TF_PATH={tmp_path / 'tf'}" in prefix
     # a path with a space is quoted for the shell
@@ -61,22 +58,19 @@ def test_prefix_names_interpreter_databases_and_scheduler(
     assert "OTHCTL_CONFIG_FILE" not in prefix
 
 
-def test_prefix_passes_the_config_file_by_absolute_path(tmp_path, monkeypatch) -> None:
+def test_prefix_never_passes_the_config_file(tmp_path, monkeypatch) -> None:
     from oth.config import OthctlRuntimeConfig
 
     config_file = tmp_path / "machine.ini"
     config_file.write_text("[settings]\nscheduler_type = slurm\n")
     monkeypatch.chdir(tmp_path)
     cfg = OthctlRuntimeConfig(
-        environ={
-            "OTHCTL_PATH_TO_TESTS": str(tmp_path / "tests"),
-            "OTHCTL_DB_SQLITE_PATH": str(tmp_path / "oth.sqlite"),
-        },
+        environ={"OTHCTL_DB_SQLITE_PATH": str(tmp_path / "oth.sqlite")},
         config_file="machine.ini",
     )
     prefix = job_commands.command_prefix(cfg)
-    assert f"OTHCTL_CONFIG_FILE={config_file}" in prefix
-    assert "OTHCTL_USE_CONFIG_FILE=1" in prefix
+    assert "OTHCTL_CONFIG_FILE" not in prefix
+    assert "OTHCTL_USE_CONFIG_FILE=0" in prefix
 
 
 def test_job_command_text_has_no_backslashes(make_config) -> None:
@@ -249,3 +243,13 @@ def test_event_job_writes_the_event_file_without_the_run_in_the_database(
          "--path-to-run", str(run_dir)]
     ) == 0  # fmt: skip
     assert (run_dir / "events" / "EXECUTE_STARTED.json").is_file()
+
+
+def test_prefix_leaves_out_a_disabled_backend_and_unset_levels(make_config) -> None:
+    cfg = make_config()
+    cfg.db_tf_path = None
+    cfg.console_log_level = None
+    prefix = job_commands.command_prefix(cfg)
+    assert "OTHCTL_DB_TF_PATH" not in prefix
+    assert "OTHCTL_CONSOLE_LOG_LEVEL" not in prefix
+    assert "OTHCTL_DB_SQLITE_PATH" in prefix

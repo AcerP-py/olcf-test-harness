@@ -3,7 +3,7 @@ import sys
 from typing import List
 
 from oth import __version__
-from oth.config import init_config
+from oth.config import DB_ONLY, RUN, TESTS, ConfigError, init_config
 from oth.libraries.output_hub import oh
 
 from .checkout import checkout
@@ -12,6 +12,16 @@ from .info import info
 from .run import run
 from .status import duration, status
 from .update import update
+
+# The settings each subcommand needs besides the database
+REQUIRED_SETTINGS = {
+    "checkout": TESTS,
+    "create": TESTS,
+    "run": RUN,
+    "status": DB_ONLY,
+    "info": DB_ONLY,
+    "update": DB_ONLY,
+}
 
 
 def comma_separated_items(value: str) -> List[str]:
@@ -262,14 +272,18 @@ def main() -> None:
     # Load the runtime configuration now that the config file is known. The
     # CLI log level overrides OTHCTL_LOG_LEVEL when given.
     cli_level = getattr(args, "log_level", None)
-    cfg = init_config(
-        config_file=args.config_file,
-        overrides={
-            "OTHCTL_LOG_LEVEL": cli_level,
-            "OTHCTL_CONSOLE_LOG_LEVEL": cli_level,
-            "OTHCTL_FILE_LOG_LEVEL": cli_level,
-        },
-    )
+    try:
+        cfg = init_config(
+            config_file=args.config_file,
+            overrides={
+                "OTHCTL_LOG_LEVEL": cli_level,
+                "OTHCTL_CONSOLE_LOG_LEVEL": cli_level,
+                "OTHCTL_FILE_LOG_LEVEL": cli_level,
+            },
+            required=REQUIRED_SETTINGS.get(args.subcommand, DB_ONLY),
+        )
+    except ConfigError as e:
+        arg_parser.exit(2, f"othctl {args.subcommand}: {e}\n")
 
     # start harness; oh takes its settings from the config
     oh.configure_from_config(cfg)

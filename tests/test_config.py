@@ -3,6 +3,9 @@ import os
 import pytest
 
 from oth.config import (
+    RUN,
+    TESTS,
+    ConfigError,
     OthctlRuntimeConfig,
     get_config,
     get_from_environ,
@@ -49,9 +52,41 @@ def test_get_from_environ_reads_os_environ_by_default(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_missing_required_setting():
-    with pytest.raises(ValueError, match="OTHCTL_SCHEDULER_TYPE"):
-        OthctlRuntimeConfig(environ={"OTHCTL_USE_CONFIG_FILE": "0"})
+DB_ENV = {"OTHCTL_USE_CONFIG_FILE": "0", "OTHCTL_DB_SQLITE_PATH": "/db/x.sqlite"}
+
+
+def test_loading_needs_no_scheduler_or_tests_path():
+    cfg = OthctlRuntimeConfig(environ=DB_ENV)
+    assert cfg.scheduler_type is None and cfg.path_to_tests is None
+
+
+def test_database_profile_needs_only_the_database():
+    cfg = init_config(environ=DB_ENV)
+    assert cfg.db_sqlite_path == "/db/x.sqlite"
+
+
+def test_database_path_needs_explicit_path_or_tests_path():
+    env = {"OTHCTL_USE_CONFIG_FILE": "0"}
+    with pytest.raises(ConfigError, match="OTHCTL_DB_SQLITE_PATH"):
+        init_config(environ=env)
+    init_config(environ={**env, "OTHCTL_PATH_TO_TESTS": "/tests"})
+
+
+def test_profiles_list_everything_missing():
+    with pytest.raises(ConfigError) as e:
+        init_config(environ=DB_ENV, required=RUN)
+    assert "OTHCTL_PATH_TO_TESTS" in str(e.value)
+    assert "OTHCTL_SCHEDULER_TYPE" in str(e.value)
+    with pytest.raises(ConfigError, match="OTHCTL_PATH_TO_TESTS"):
+        init_config(environ=DB_ENV, required=TESTS)
+    init_config(
+        environ={
+            **DB_ENV,
+            "OTHCTL_PATH_TO_TESTS": "/t",
+            "OTHCTL_SCHEDULER_TYPE": "slurm",
+        },
+        required=RUN,
+    )
 
 
 @pytest.mark.parametrize(

@@ -2,9 +2,20 @@ import configparser
 import os
 import re
 from pathlib import Path
-from typing import Dict, Mapping, Optional
+from typing import Dict, FrozenSet, Iterable, List, Mapping, Optional
 
 ENV_PREFIX = "OTHCTL_"
+
+
+class ConfigError(ValueError):
+    """The configuration lacks settings that the entry point needs."""
+
+
+# What each entry point needs beyond a usable database, as config attribute names.
+# Every context needs the database, which is always validated.
+DB_ONLY: FrozenSet[str] = frozenset()  # status, info, update, and the job commands
+TESTS: FrozenSet[str] = frozenset({"path_to_tests"})  # checkout, create
+RUN: FrozenSet[str] = frozenset({"path_to_tests", "scheduler_type"})  # run
 
 
 class OthctlRuntimeConfig:
@@ -93,7 +104,7 @@ class OthctlRuntimeConfig:
             return get_from_environ(name, environ=env, **kw)
 
         self.machine_type = get("OTHCTL_MACHINE_TYPE", default="linux_x86_64")
-        self.scheduler_type = get("OTHCTL_SCHEDULER_TYPE", required=True)
+        self.scheduler_type = get("OTHCTL_SCHEDULER_TYPE")
 
         # Logging and output settings (used by oth.libraries.output_hub.oh)
         _levels = r"^(?i:DEBUG|INFO|WARNING|ERROR|CRITICAL)$"
@@ -122,7 +133,7 @@ class OthctlRuntimeConfig:
         self.project_id = get("OTHCTL_PROJECT_ID")
         self.acct_id = get("OTHCTL_ACCT_ID")
         self.path_to_sspace = get("OTHCTL_PATH_TO_SSPACE")
-        self.path_to_tests = get("OTHCTL_PATH_TO_TESTS", required=True)
+        self.path_to_tests = get("OTHCTL_PATH_TO_TESTS")
         # The run archives default to living with the tests
         self.path_to_run_archive = get(
             "OTHCTL_PATH_TO_RUN_ARCHIVE", default=self.path_to_tests
@@ -142,16 +153,17 @@ class OthctlRuntimeConfig:
 
         # Database settings
         self.db_tf_enable = get("OTHCTL_DB_TF_ENABLE", default="0", regex=r"^[0-1]$")
+        # The paths default to the tests directory. Without it they stay unset, and
+        # validate_database() reports that if the backend is enabled.
         self.db_tf_path = get(
-            "OTHCTL_DB_TF_PATH", default=str(Path(self.path_to_tests or "", "tf.db"))
+            "OTHCTL_DB_TF_PATH", default=self._in_tests_directory("tf.db")
         )
 
         self.db_sqlite_enable = get(
             "OTHCTL_DB_SQLITE_ENABLE", default="1", regex=r"^[0-1]$"
         )
         self.db_sqlite_path = get(
-            "OTHCTL_DB_SQLITE_PATH",
-            default=str(Path(self.path_to_tests or "", "sqlite.db")),
+            "OTHCTL_DB_SQLITE_PATH", default=self._in_tests_directory("sqlite.db")
         )
 
         # At least one local backend is required
@@ -188,6 +200,28 @@ class OthctlRuntimeConfig:
         )
         self.influxdb_disable = get(
             "OTHCTL_INFLUXDB_DISABLE", default="0", regex=r"^[0-1]$"
+        )
+
+    def _in_tests_directory(self, name: str) -> Optional[str]:
+        return str(Path(self.path_to_tests, name)) if self.path_to_tests else None
+
+    def require(self, names: Iterable[str]) -> None:
+        """Raise one ConfigError naming every setting in ``names`` that is unset."""
+        missing: List[str] = sorted(
+            name for name in names if not getattr(self, name, None)
+        )
+        if missing:
+            raise ConfigError(
+                "missing settings: "
+                + ", ".join(ENV_PREFIX + name.upper() for name in missing)
+            )
+
+    def validate_database(self) -> None:
+        """Every enabled local backend needs a path, set or defaulted."""
+        self.require(
+            f"db_{backend}_path"
+            for backend in ("sqlite", "tf")
+            if getattr(self, f"db_{backend}_enable") == "1"
         )
 
     def set_config_override(self, name: str, value: Optional[str]) -> None:
@@ -237,16 +271,22 @@ def init_config(
     config_file: Optional[str] = None,
     overrides: Optional[Mapping[str, Optional[str]]] = None,
     environ: Optional[Mapping[str, str]] = None,
+    required: FrozenSet[str] = DB_ONLY,
 ) -> OthctlRuntimeConfig:
     """Load the configuration from the process environment and config file,
     install it as the process-wide config.
-    Call once, early in an entry point, after argument parsing."""
+    Call once, early in an entry point, after argument parsing.
+
+    ``required`` names the settings the entry point needs, for example ``RUN``.
+    The database is always validated. A ConfigError lists everything missing."""
     global _config
     _config = OthctlRuntimeConfig(
         environ=os.environ if environ is None else environ,
         config_file=config_file,
         overrides=overrides,
     )
+    _config.validate_database()
+    _config.require(required)
     return _config
 
 
