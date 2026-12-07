@@ -184,6 +184,9 @@ def worker(args: argparse.Namespace) -> None:
     wall_start = time.perf_counter()
     db = BACKENDS[args.backend].open(args.path, args.log_level)
     for _ in range(args.runs):
+        # a random pause before each run keeps the workers from writing in lockstep,
+        # and before the first run it staggers their start
+        time.sleep(random.uniform(*args.think))
         run_id = uuid7()
         archive = archives_dir(args.path) / str(run_id)
         run = Run(
@@ -233,8 +236,6 @@ def worker(args: argparse.Namespace) -> None:
             db.log_metrics,
             Metrics(run.run_id, {"flops": 1.5e9, "seconds": 12.3}),
         )
-        # a random pause per run keeps the workers from writing in lockstep
-        time.sleep(random.uniform(*args.think))
     wall = time.perf_counter() - wall_start
 
     out = results_dir(args.path)
@@ -383,7 +384,7 @@ def main() -> int:
                 nargs=2,
                 metavar=("MIN", "MAX"),
                 default=(0.0, 0.0),
-                help="each worker sleeps a random MIN..MAX seconds after every run",
+                help="each worker sleeps a random MIN..MAX seconds before every run",
             )
         if name == "run":
             p.add_argument("--processes", type=int, default=16)
