@@ -2,29 +2,33 @@
 """Stress-test an OTH database backend under concurrent writers.
 
 Each worker simulates test runs: one run record, a STARTED and COMPLETED event
-for each of the four stages, and one metrics record (10 writes per run). The
-report gives write throughput, latency percentiles and errors, then reads every
-acknowledged record back through the backend to check that none was lost.
+for each of the four stages, one completion and one metrics record (11 writes per
+run). Each run has
+a run archive, <path>.archive/<run_id>, which is where its events go if a backend
+keeps them there. The report gives write throughput, latency percentiles and
+errors, then reads every acknowledged record back through the backend to check
+that none was lost. Each run also gets a metrics.txt, the way a user's test would,
+which is what a backend that reads the metrics from the run archive finds.
 
-Backends: sqlite (--path is a file), text_file (--path is a directory).
+Backends: local (--path is the SQLite file; events are files in the run archives).
 To add one, subclass Backend below and register it in BACKENDS.
 
 Single node, many processes (from the repository root). `run` wipes --path
 first, so use a dedicated location:
 
-    python -m scripts.bench_db run --backend sqlite --path /lustre/me/bench/oth.sqlite \
+    python -m scripts.bench_db run --backend local --path /lustre/me/bench/local.db \
         --processes 32 --runs 50
 
 Many nodes, one shared database (what an HPC site actually looks like):
 
-    python -m scripts.bench_db prepare --backend text_file --path /lustre/me/bench/tf
+    python -m scripts.bench_db prepare --backend local --path /lustre/me/bench/local.db
     srun -N 8 --ntasks-per-node 16 python -m scripts.bench_db worker \
-        --backend text_file --path /lustre/me/bench/tf --runs 50
-    python -m scripts.bench_db report --backend text_file --path /lustre/me/bench/tf
+        --backend local --path /lustre/me/bench/local.db --runs 50
+    python -m scripts.bench_db report --backend local --path /lustre/me/bench/local.db
 
-`prepare` and `run` delete any previous database and worker results at --path.
-`clean` deletes them without starting anything. Worker stats are written to
-<path>.bench/.
+`prepare` and `run` delete any previous database, run archives and worker results
+at --path. `clean` deletes them without starting anything. Worker stats are
+written to <path>.bench/.
 """
 
 import argparse
@@ -43,13 +47,24 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 from oth.config import OthctlRuntimeConfig, set_config
-from oth.db import Event, EventName, EventState, Metrics, Run
-from oth.db.schema import DatabaseBackend, DatabaseError
-from oth.db.sqlite import SQLiteDatabase
-from oth.db.text_file import TextFileDatabase
+from oth.db import (
+    Completion,
+    Event,
+    EventName,
+    EventState,
+    FinalState,
+    Metrics,
+    Run,
+)
+from oth.db.local import LocalDatabase
+from oth.db.schema import DatabaseBackend, DatabaseError, uuid7
+from oth.libraries.output_hub import oh
 
 STATES: Tuple[EventState, ...] = (EventState.STARTED, EventState.COMPLETED)
 EVENTS_PER_RUN: int = len(EventName) * len(STATES)
+
+
+LOG_LEVELS: Tuple[str, ...] = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 
 # To add a backend, subclass Backend and add it to BACKENDS.
@@ -60,21 +75,25 @@ class Backend:
     prefix: str = ""  # config key prefix: OTHCTL_DB_<prefix>_*
 
     @classmethod
-    def environ(cls, path: Path) -> Dict[str, str]:
-        enabled = {"SQLITE": "0", "TF": "0"}
-        enabled[cls.prefix] = "1"
+    def environ(cls, path: Path, log_level: str) -> Dict[str, str]:
         return {
             "OTHCTL_MACHINE": "minimal_machine",
             "OTHCTL_SCHEDULER_TYPE": "slurm",
             "OTHCTL_PATH_TO_TESTS": "/tmp/oth-tests",
             "OTHCTL_USE_CONFIG_FILE": "0",
-            "OTHCTL_DB_SQLITE_ENABLE": enabled["SQLITE"],
-            "OTHCTL_DB_TF_ENABLE": enabled["TF"],
             f"OTHCTL_DB_{cls.prefix}_PATH": str(path),
+            "OTHCTL_LOG_LEVEL": log_level,
         }
 
     @classmethod
-    def open(cls, path: Path) -> DatabaseBackend:
+    def configure(cls, path: Path, log_level: str) -> None:
+        """Load the config of this backend and turn OTH logging on."""
+        cfg = OthctlRuntimeConfig(environ=cls.environ(path, log_level))
+        set_config(cfg)
+        oh.configure_from_config(cfg)
+
+    @classmethod
+    def open(cls, path: Path, log_level: str) -> DatabaseBackend:
         raise NotImplementedError
 
     @classmethod
@@ -92,19 +111,19 @@ class Backend:
         return []
 
 
-class SQLiteBackend(Backend):
-    key = "sqlite"
-    prefix = "SQLITE"
+class LocalBackend(Backend):
+    key = "local"
+    prefix = "LOCAL"
 
     @classmethod
-    def open(cls, path: Path) -> DatabaseBackend:
-        set_config(OthctlRuntimeConfig(environ=cls.environ(path)))
-        return SQLiteDatabase()
+    def open(cls, path: Path, log_level: str) -> DatabaseBackend:
+        cls.configure(path, log_level)
+        return LocalDatabase()
 
     @classmethod
     def wipe(cls, path: Path) -> None:
         if path.is_dir():
-            raise SystemExit(f"{path} is a directory; sqlite needs a file path")
+            raise SystemExit(f"{path} is a directory; local needs a file path")
         # also the side files SQLite creates next to the database
         for suffix in ("", "-journal", "-wal", "-shm"):
             _unlink(Path(str(path) + suffix))
@@ -120,35 +139,7 @@ class SQLiteBackend(Backend):
         return [] if result == "ok" else [f"integrity_check: {result}"]
 
 
-class TextFileBackend(Backend):
-    key = "text_file"
-    prefix = "TF"
-
-    @classmethod
-    def open(cls, path: Path) -> DatabaseBackend:
-        set_config(OthctlRuntimeConfig(environ=cls.environ(path)))
-        return TextFileDatabase()
-
-    @classmethod
-    def wipe(cls, path: Path) -> None:
-        if not path.exists():
-            return
-        if not path.is_dir():
-            raise SystemExit(f"{path} is a file; text_file needs a directory path")
-        is_database = any(path.glob(f"{TextFileDatabase._VERSION_PREFIX}*"))
-        if any(path.iterdir()) and not is_database:
-            # never rmtree a directory that is not obviously a text file database
-            raise SystemExit(
-                f"refusing to delete {path}: not an OTH text file database"
-            )
-        shutil.rmtree(str(path))
-
-    @classmethod
-    def is_empty(cls, path: Path) -> bool:
-        return not path.exists() or not any(path.iterdir())
-
-
-BACKENDS: Dict[str, type] = {b.key: b for b in (SQLiteBackend, TextFileBackend)}
+BACKENDS: Dict[str, type] = {b.key: b for b in (LocalBackend,)}
 
 
 def _unlink(path: Path) -> None:
@@ -161,11 +152,16 @@ def results_dir(path: Path) -> Path:
     return path.parent / (path.name + ".bench")
 
 
+def archives_dir(path: Path) -> Path:
+    """The run archives of the benchmark, one directory for each run."""
+    return path.parent / (path.name + ".archive")
+
+
 def wipe_all(backend: type, path: Path) -> None:
     backend.wipe(path)
-    out = results_dir(path)
-    if out.is_dir():
-        shutil.rmtree(str(out))
+    for directory in (archives_dir(path), results_dir(path)):
+        if directory.is_dir():
+            shutil.rmtree(str(directory))
 
 
 def timed(latencies: List[float], errors: Counter, call, *args) -> bool:
@@ -186,24 +182,56 @@ def worker(args: argparse.Namespace) -> None:
     acked: List[Dict] = []
 
     wall_start = time.perf_counter()
-    db = BACKENDS[args.backend].open(args.path)
+    db = BACKENDS[args.backend].open(args.path, args.log_level)
     for _ in range(args.runs):
-        run = Run("bench", "stress", "/src", "/run", "/build", "u", label, "m")
+        run_id = uuid7()
+        archive = archives_dir(args.path) / str(run_id)
+        run = Run(
+            "bench",
+            "stress",
+            "/src",
+            archive,
+            "/build",
+            "u",
+            label,
+            "m",
+            run_id=run_id,
+        )
         if not timed(latencies, errors, db.log_run, run):
             continue  # without its run, the other writes would only fail
-        entry = {"run_id": str(run.run_id), "events": 0, "metrics": False}
+        entry = {
+            "run_id": str(run.run_id),
+            "events": 0,
+            "completion": False,
+            "metrics": False,
+        }
         acked.append(entry)
         for name in EventName:
             for state in STATES:
                 if timed(
-                    latencies, errors, db.log_event, Event(run.run_id, name, state)
+                    latencies,
+                    errors,
+                    db.log_event,
+                    Event(run.run_id, name, state),
+                    archive,
                 ):
                     entry["events"] += 1
+        entry["completion"] = timed(
+            latencies,
+            errors,
+            db.log_completion,
+            Completion(run.run_id, FinalState.SUCCESSFUL, job_id="1", exit_code=0),
+        )
+        # The user's test makes the metrics file, which is not a write of the
+        # database. The check then logs the metrics. That is a no-op for a backend
+        # that reads the file, and a write for one that stores the metrics.
+        archive.mkdir(parents=True, exist_ok=True)
+        (archive / "metrics.txt").write_text("flops = 1.5e9\nseconds = 12.3\n")
         entry["metrics"] = timed(
             latencies,
             errors,
             db.log_metrics,
-            Metrics(run.run_id, {"flops": 1.5e9, "seconds": 12.3, "ok": True}),
+            Metrics(run.run_id, {"flops": 1.5e9, "seconds": 12.3}),
         )
         # a random pause per run keeps the workers from writing in lockstep
         time.sleep(random.uniform(*args.think))
@@ -267,12 +295,14 @@ def report(args: argparse.Namespace) -> int:
 
     # Read back every acknowledged record through the backend itself
     problems: List[str] = backend.integrity(args.path)
-    db = backend.open(args.path)
+    db = backend.open(args.path, args.log_level)
     missing = 0
     for entry in acked:
         if db.get_run(entry["run_id"]) is None:
             missing += 1
         missing += max(0, entry["events"] - len(db.get_events(entry["run_id"])))
+        if entry["completion"] and db.get_completion(entry["run_id"]) is None:
+            missing += 1
         if entry["metrics"] and db.get_metrics(entry["run_id"]) is None:
             missing += 1
     if missing:
@@ -289,8 +319,9 @@ def report(args: argparse.Namespace) -> int:
 def prepare(args: argparse.Namespace) -> int:
     wipe_all(BACKENDS[args.backend], args.path)
     args.path.parent.mkdir(parents=True, exist_ok=True)
-    # Create the database once so workers do not all race to initialize it
-    BACKENDS[args.backend].open(args.path)
+    # The database is set up on first use. Do that once, so that the workers do
+    # not all race to initialize it.
+    BACKENDS[args.backend].open(args.path, args.log_level).get_runs(limit=1)
     return 0
 
 
@@ -310,6 +341,8 @@ def run_local(args: argparse.Namespace) -> int:
         args.backend,
         "--path",
         str(args.path),
+        "--log-level",
+        args.log_level,
         "--runs",
         str(args.runs),
         "--think",
@@ -334,8 +367,14 @@ def main() -> int:
         ("clean", clean, "delete the database and worker results"),
     ):
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("--backend", choices=sorted(BACKENDS), default="sqlite")
+        p.add_argument("--backend", choices=sorted(BACKENDS), default="local")
         p.add_argument("--path", type=Path, required=True, help="database location")
+        p.add_argument(
+            "--log-level",
+            choices=LOG_LEVELS,
+            default="INFO",
+            help="the level of OTH logging, which goes to the console",
+        )
         if name in ("run", "worker"):
             p.add_argument("--runs", type=int, default=50, help="runs per worker")
             p.add_argument(

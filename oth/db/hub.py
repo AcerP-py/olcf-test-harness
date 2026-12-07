@@ -1,13 +1,16 @@
 import sqlite3
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Callable, List, Optional, TypeVar, Union
 from uuid import UUID
 
-from oth.config import get_config
 from oth.libraries.output_hub import oh
 
+from .helpers import completion_of, final_state_of
+from .local import LocalDatabase
 from .schema import (
+    Completion,
     DatabaseBackend,
     DatabaseDuplicateRecordError,
     DatabaseError,
@@ -17,8 +20,6 @@ from .schema import (
     Metrics,
     Run,
 )
-from .sqlite import SQLiteDatabase
-from .text_file import TextFileDatabase
 
 T = TypeVar("T")
 
@@ -37,12 +38,8 @@ class DBHub:
     def __init__(self):
         self.db_backends: List[DatabaseBackend] = []
 
-        cfg = get_config()
-        # Reads use the first backend that has the record, so SQLite goes first
-        if cfg.db_sqlite_enable == "1":
-            self._add_backend(SQLiteDatabase)
-        if cfg.db_tf_enable == "1":
-            self._add_backend(TextFileDatabase)
+        # Reads use the first backend that has the record
+        self._add_backend(LocalDatabase)
 
     def _add_backend(self, backend_type: Callable[[], DatabaseBackend]) -> None:
         try:
@@ -72,11 +69,37 @@ class DBHub:
     def log_run(self, run: Run) -> None:
         self._log_all("runs", lambda b: b.log_run(run))
 
-    def log_event(self, event: Event) -> None:
-        self._log_all("events", lambda b: b.log_event(event))
+    def log_event(
+        self, event: Event, path_to_run: Optional[Union[Path, str]] = None
+    ) -> None:
+        """Log the event. The event that ends a run also logs its completion.
+
+        `path_to_run` is the run archive of the run. Give it when it is known, so
+        that no backend has to look the run up. Only an event that ends the run reads
+        anything: the SUBMIT event, for the job id of the completion."""
+        self._log_all("events", lambda b: b.log_event(event, path_to_run))
+
+        # Only an event that ends the run needs anything else. The job id is in
+        # the SUBMIT event, which is the one thing read, from the run archive.
+        final_state = final_state_of(event)
+        if final_state is None:
+            return
+
+        try:
+            submit = self.get_event(
+                event.run_id, EventName.SUBMIT, EventState.COMPLETED, path_to_run
+            )
+            completion = completion_of(event, final_state, submit)
+        except (TypeError, ValueError) as e:
+            oh.log_error(f"The completion of run {event.run_id} is not logged: {e}")
+            return
+        self.log_completion(completion)
 
     def log_metrics(self, metrics: Metrics) -> None:
         self._log_all("metrics", lambda b: b.log_metrics(metrics))
+
+    def log_completion(self, completion: Completion) -> None:
+        self._log_all("completions", lambda b: b.log_completion(completion))
 
     def _get_first(self, what: str, read: Callable[[DatabaseBackend], Optional[T]]):
         """The first result from a readable backend that has one, or None."""
@@ -127,11 +150,12 @@ class DBHub:
         run_id: Union[UUID, str],
         name: Union[EventName, str],
         state: Union[EventState, str],
+        path_to_run: Optional[Union[Path, str]] = None,
     ) -> Optional[Event]:
         """The event from the first readable backend that has it, or None."""
         return self._get_first(
             f"event {name} {state} of run {run_id}",
-            lambda b: b.get_event(run_id, name, state),
+            lambda b: b.get_event(run_id, name, state, path_to_run),
         )
 
     def get_events(self, run_id: Union[UUID, str]) -> List[Event]:
@@ -145,4 +169,10 @@ class DBHub:
         """The metrics from the first readable backend that has them, or None."""
         return self._get_first(
             f"metrics of run {run_id}", lambda b: b.get_metrics(run_id)
+        )
+
+    def get_completion(self, run_id: Union[UUID, str]) -> Optional[Completion]:
+        """The completion from the first readable backend that has it, or None."""
+        return self._get_first(
+            f"completion of run {run_id}", lambda b: b.get_completion(run_id)
         )

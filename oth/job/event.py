@@ -1,8 +1,13 @@
-"""Log one event of a run to the database, from inside a batch job.
+"""Log one event of a run, from inside a batch job.
 
-    python -m oth.job.event --run-id ID --name EXECUTE --state STARTED
+The event is written to the run archive, which the job is told with --path-to-run.
+Nothing is read from the database. An event that ends the run also logs the
+completion of the run.
+
+    python -m oth.job.event --run-id ID --name EXECUTE --state STARTED \
+        --path-to-run PATH
     python -m oth.job.event --run-id ID --name EXECUTE --state FAILED \
-        --details '{"exit_code": 3}'
+        --path-to-run PATH --details '{"exit_code": 3}'
 """
 
 import argparse as ap
@@ -14,7 +19,6 @@ from typing import List, Optional
 from oth.config import init_config
 from oth.db import Event, EventName, EventState, get_db_hub
 from oth.job import run_id
-from oth.libraries import event_files
 from oth.libraries.layout_of_apps_directory import AppTestLayout
 from oth.libraries.output_hub import oh
 
@@ -50,34 +54,30 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--path-to-run",
         type=Path,
-        help="the run archive of the run, to write the event file when the run "
-        "is not in a database",
+        required=True,
+        help="the run archive of the run",
     )
     args = parser.parse_args(argv)
 
     cfg = init_config()
     oh.configure_from_config(cfg)
-    db = get_db_hub()
+    path_to_run = args.path_to_run
 
-    run = db.get_run(args.run_id)
-    path_to_run = args.path_to_run or (None if run is None else run.path_to_run)
-
-    # Share the log file of the run, when the run archive is known
-    if path_to_run is not None:
-        oh.configure(
-            log_file=str(
-                Path(
-                    path_to_run,
-                    AppTestLayout.test_logfile_dirname,
-                    AppTestLayout.app_logger_filename,
-                )
-            ),
-            console_log_level="WARNING",
-            file_log_level="INFO",
-        )
+    # Share the log file of the run
+    oh.configure(
+        log_file=str(
+            Path(
+                path_to_run,
+                AppTestLayout.test_logfile_dirname,
+                AppTestLayout.app_logger_filename,
+            )
+        ),
+        console_log_level="WARNING",
+        file_log_level="INFO",
+    )
 
     try:
-        event_files.log_event(
+        get_db_hub().log_event(
             Event(
                 args.run_id,
                 EventName(args.name),

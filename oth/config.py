@@ -152,26 +152,11 @@ class OthctlRuntimeConfig:
         self.node_metadata_file = get("OTHCTL_NODE_LOCATION_FILE", default="NONE")
 
         # Database settings
-        self.db_tf_enable = get("OTHCTL_DB_TF_ENABLE", default="0", regex=r"^[0-1]$")
-        # The paths default to the tests directory. Without it they stay unset, and
-        # validate_database() reports that if the backend is enabled.
-        self.db_tf_path = get(
-            "OTHCTL_DB_TF_PATH", default=self._in_tests_directory("tf.db")
+        # The path defaults to the tests directory. Without it the path stays unset,
+        # and validate_database() reports that.
+        self.db_local_path = get(
+            "OTHCTL_DB_LOCAL_PATH", default=self._in_tests_directory("local.db")
         )
-
-        self.db_sqlite_enable = get(
-            "OTHCTL_DB_SQLITE_ENABLE", default="1", regex=r"^[0-1]$"
-        )
-        self.db_sqlite_path = get(
-            "OTHCTL_DB_SQLITE_PATH", default=self._in_tests_directory("sqlite.db")
-        )
-
-        # At least one local backend is required
-        if self.db_tf_enable != "1" and self.db_sqlite_enable != "1":
-            raise ValueError(
-                "at least one local database must be enabled: set "
-                "OTHCTL_DB_TF_ENABLE=1 or OTHCTL_DB_SQLITE_ENABLE=1"
-            )
 
         # Kafka variables
         self.kafka_uri = get("OTHCTL_KAFKA_URI")
@@ -217,12 +202,8 @@ class OthctlRuntimeConfig:
             )
 
     def validate_database(self) -> None:
-        """Every enabled local backend needs a path, set or defaulted."""
-        self.require(
-            f"db_{backend}_path"
-            for backend in ("sqlite", "tf")
-            if getattr(self, f"db_{backend}_enable") == "1"
-        )
+        """The local database needs a path, set or defaulted."""
+        self.require(["db_local_path"])
 
     def set_config_override(self, name: str, value: Optional[str]) -> None:
         """Runtime update of a setting."""

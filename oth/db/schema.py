@@ -19,6 +19,7 @@ MAX_USER_LENGTH: int = 255
 MAX_HOST_LENGTH: int = 255
 MAX_MACHINE_LENGTH: int = 255
 MAX_RUN_TAG_LENGTH: int = 255
+MAX_JOB_ID_LENGTH: int = 255
 
 # Python 3.6 does not have a public type for a compiled regex
 _RFC3339_UTC = re.compile(
@@ -295,6 +296,54 @@ class Metrics(_Record):
         }
 
 
+class FinalState(Enum):
+    BUILD_FAILED = "BUILD_FAILED"
+    SUBMIT_FAILED = "SUBMIT_FAILED"
+    EXECUTE_FAILED = "EXECUTE_FAILED"
+    CHECK_FAILED = "CHECK_FAILED"
+    SUCCESSFUL = "SUCCESSFUL"
+
+
+def _to_final_state(state: Union[FinalState, str]) -> FinalState:
+    """Accept a member or its value; raises ValueError for an unknown state."""
+    return FinalState(state)
+
+
+class Completion(_Record):
+    """The final state of a run. A run has at most one completion."""
+
+    def __init__(
+        self,
+        run_id: Union[UUID, str],
+        final_state: FinalState,
+        time_utc: Optional[Union[datetime, str]] = None,
+        job_id: Optional[str] = None,
+        exit_code: Optional[int] = None,
+    ):
+        if not isinstance(final_state, FinalState):
+            raise TypeError("final_state must be a FinalState")
+        # bool is a subclass of int, but True is not an exit code
+        if exit_code is not None and (
+            not isinstance(exit_code, int) or isinstance(exit_code, bool)
+        ):
+            raise TypeError("exit_code must be an int or None")
+
+        self.run_id = _to_uuid(run_id)
+        self.time_utc = _resolve_time_utc(time_utc)
+        self.final_state: FinalState = final_state
+        self.job_id: Optional[str] = _optional_text("job_id", job_id, MAX_JOB_ID_LENGTH)
+        self.exit_code: Optional[int] = exit_code
+
+    def as_dict(self) -> dict:
+        return {
+            "run_id": str(self.run_id),
+            "time_utc": to_utc_rfc3339_str(self.time_utc),
+            "final_state": self.final_state.value,
+            "job_id": self.job_id,
+            "exit_code": self.exit_code,
+        }
+
+
 class DatabaseBackend(ABC):
     """A destination for the canonical streams.
 
@@ -312,12 +361,19 @@ class DatabaseBackend(ABC):
         pass
 
     @abstractmethod
-    def log_event(self, event: Event) -> None:
-        pass
+    def log_event(
+        self, event: Event, path_to_run: Optional[Union[Path, str]] = None
+    ) -> None:
+        """Log the event. `path_to_run` is the run archive of the run; without it
+        the backend must find the run, which a backend may do at a cost."""
 
     @abstractmethod
     def log_metrics(self, metrics: Metrics) -> None:
         pass
+
+    def log_completion(self, completion: Completion) -> None:
+        """Not abstract until every backend implements it."""
+        raise NotImplementedError(f"{type(self).__name__}.log_completion")
 
     def get_run(self, run_id: Union[UUID, str]) -> Optional[Run]:
         """The run, or None if there is none."""
@@ -347,12 +403,20 @@ class DatabaseBackend(ABC):
         run_id: Union[UUID, str],
         name: Union[EventName, str],
         state: Union[EventState, str],
+        path_to_run: Optional[Union[Path, str]] = None,
     ) -> Optional[Event]:
-        """The event with this natural key, or None if there is none."""
+        """The event with this natural key, or None if there is none.
+
+        `path_to_run` is the run archive of the run. Give it when it is known, so
+        that the backend does not have to look the run up."""
         return None
 
     def get_metrics(self, run_id: Union[UUID, str]) -> Optional[Metrics]:
         """The metrics of the run, or None if there are none."""
+        return None
+
+    def get_completion(self, run_id: Union[UUID, str]) -> Optional[Completion]:
+        """The completion of the run, or None if there is none."""
         return None
 
 

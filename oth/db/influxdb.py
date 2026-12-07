@@ -1,3 +1,6 @@
+from pathlib import Path
+from typing import Optional, Union
+
 from .schema import DatabaseBackend, Event, Metrics, Run
 
 
@@ -15,7 +18,9 @@ class InfluxDBDatabase(DatabaseBackend):
     def log_run(self, run: Run) -> None:
         raise NotImplementedError("InfluxDBDatabase.log_run")
 
-    def log_event(self, event: Event) -> None:
+    def log_event(
+        self, event: Event, path_to_run: Optional[Union[Path, str]] = None
+    ) -> None:
         raise NotImplementedError("InfluxDBDatabase.log_event")
 
     def log_metrics(self, metrics: Metrics) -> None:

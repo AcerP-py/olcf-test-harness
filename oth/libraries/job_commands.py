@@ -27,10 +27,7 @@ def command_prefix(cfg: Optional[OthctlRuntimeConfig] = None) -> str:
     settings: Dict[str, Optional[str]] = {
         # The job does not read a config file, so it cannot pick up another one
         "OTHCTL_USE_CONFIG_FILE": "0",
-        "OTHCTL_DB_SQLITE_ENABLE": str(cfg.db_sqlite_enable),
-        "OTHCTL_DB_SQLITE_PATH": _absolute(cfg.db_sqlite_path),
-        "OTHCTL_DB_TF_ENABLE": str(cfg.db_tf_enable),
-        "OTHCTL_DB_TF_PATH": _absolute(cfg.db_tf_path),
+        "OTHCTL_DB_LOCAL_PATH": _absolute(cfg.db_local_path),
         # The job logs like the harness. Its log file is the run's own.
         "OTHCTL_LOG_LEVEL": cfg.log_level,
         "OTHCTL_CONSOLE_LOG_LEVEL": cfg.console_log_level,
@@ -54,9 +51,11 @@ def event_command(
     prefix: str,
     path_to_run: Optional[str] = None,
 ) -> str:
-    """The command that logs an event. Given the run archive, the event is also written
-    there when the run is not in a database."""
-    command = f"{prefix} -m oth.job.event --run-id {run_id} --name {name} --state {state}"
+    """The command that logs an event. Given the run archive, the event is written
+    there without looking the run up in the database."""
+    command = (
+        f"{prefix} -m oth.job.event --run-id {run_id} --name {name} --state {state}"
+    )
     return command + _run_archive_option(path_to_run)
 
 
@@ -70,9 +69,7 @@ def log_execute_start(
     return event_command(run_id, "EXECUTE", "STARTED", prefix, path_to_run)
 
 
-def log_execute_end(
-    run_id: str, prefix: str, path_to_run: Optional[str] = None
-) -> str:
+def log_execute_end(run_id: str, prefix: str, path_to_run: Optional[str] = None) -> str:
     """A bash function that logs the end of the execution, followed by a call to
     it, so that the template supplies the exit code: ``{{ log_execute_end }} $rc``.
 

@@ -11,7 +11,7 @@ from uuid import UUID
 from oth.config import get_config
 from oth.db import Event, EventName, EventState, Run, get_db_hub
 from oth.db import job_id as job_id_of_events
-from oth.libraries import event_files, rgt_utilities
+from oth.libraries import rgt_utilities
 from oth.libraries.check_run import check_apptest
 from oth.libraries.layout_of_apps_directory import AppTestLayout as layout
 from oth.libraries.output_hub import oh
@@ -35,7 +35,7 @@ def run_actions(apptest,
     db = get_db_hub()
 
     def log_event(event):
-        event_files.log_event(event, ra_dir)
+        db.log_event(event, ra_dir)
 
     # Instantiate the machine for this computer.
     mymachine = MachineFactory.create_machine(apptest, separate_build_stdio=separate_build_stdio)
@@ -63,8 +63,6 @@ def run_actions(apptest,
                       run_tag=get_config().system_log_tag,
                       scheduler=None if actions['run_local'] else get_config().scheduler_type,
                       scheduler_account=None if actions['run_local'] else (get_config().submit_acct or get_config().acct_id))
-            # The event files of the run archive hold the run too
-            event_files.remember_run(run)
             db.log_run(run)
         except ValueError as e:
             oh.log_error(f"The run is not logged to the database: {e}")

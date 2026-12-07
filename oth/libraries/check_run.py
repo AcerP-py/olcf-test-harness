@@ -8,63 +8,18 @@ import os
 import shlex
 import subprocess
 from pathlib import Path
-from typing import Callable, Dict, TypeVar, Union
+from typing import Callable, TypeVar, Union
 from uuid import UUID
 
 from oth.config import get_config
 from oth.db import Event, EventName, EventState, Metrics, get_db_hub
-from oth.libraries import event_files
+from oth.db.local import METRICS_FILENAME, parse_metrics
 from oth.libraries.output_hub import oh
 from oth.libraries.rgt_test import RgtTest
 from oth.libraries.subtest_factory import SubtestFactory
 from oth.machine_types.linux_utilities import _form_proper_command_line
 
-METRICS_FILENAME = "metrics.txt"
-
 T = TypeVar("T")
-
-
-def parse_metrics(path: Union[Path, str]) -> Dict[str, Union[int, float, str]]:
-    """Read ``metric = value`` lines. Numbers are stored as numbers.
-
-    Lines starting with # are comments. Spaces in a name become underscores.
-    Returns an empty dict when the file does not exist.
-    """
-    metrics: Dict[str, Union[int, float, str]] = {}
-    if not Path(path).is_file():
-        oh.log_info(f"File {METRICS_FILENAME} not found")
-        return metrics
-
-    with open(path) as metrics_file:
-        for line in metrics_file:
-            if line.startswith("#") or not line.strip():
-                continue
-            parts = line.split("=")
-            if len(parts) != 2:
-                oh.log_error(
-                    f"Found a line in {METRICS_FILENAME} with 0 or >1 equals "
-                    f"signs:\n{line.strip()}"
-                )
-                continue
-            name = parts[0].strip().replace(" ", "_")
-            value = parts[1].strip()
-            if not name:
-                oh.log_warning(f"Skipping line with no metric name: {line.strip()}")
-                continue
-            if not value:
-                oh.log_warning(f"Skipping metric with no value: {name}")
-                continue
-            metrics[name] = _to_number(value)
-    return metrics
-
-
-def _to_number(value: str) -> Union[int, float, str]:
-    for convert in (int, float):
-        try:
-            return convert(value)
-        except ValueError:
-            pass
-    return value
 
 
 def read_test_config(apptest) -> RgtTest:
@@ -120,7 +75,9 @@ def _run_report_command(apptest, report_command: str) -> int:
 
 
 def _log_metrics(apptest) -> None:
-    """Write the metrics of the run, if it produced any, to the database."""
+    """Log the metrics of the run, if it produced any, to the databases.
+
+    The local database does nothing with them: it reads ``metrics.txt``."""
     run_id = apptest.get_harness_id()
     metrics = _run_in(
         apptest.get_path_to_runarchive(), lambda: parse_metrics(METRICS_FILENAME)
@@ -139,9 +96,8 @@ def check_apptest(apptest) -> int:
     CHECK events, and return the exit value of the check command."""
     run_id = apptest.get_harness_id()
     run_archive = apptest.get_path_to_runarchive()
-    event_files.log_event(
-        Event(run_id, EventName.CHECK, EventState.STARTED), run_archive
-    )
+    db = get_db_hub()
+    db.log_event(Event(run_id, EventName.CHECK, EventState.STARTED), run_archive)
 
     exit_value = 1
     try:
@@ -160,7 +116,7 @@ def check_apptest(apptest) -> int:
         oh.log_critical(f"The check failed: {e}", exc_info=True)
         exit_value = 1
 
-    event_files.log_event(
+    db.log_event(
         Event(
             run_id,
             EventName.CHECK,
