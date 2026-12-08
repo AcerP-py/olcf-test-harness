@@ -2,7 +2,8 @@
 """Stress-test an OTH database backend under concurrent writers.
 
 Each worker simulates test runs: one run record, a STARTED and COMPLETED event
-for each of the four stages, and one metrics record (10 writes per run). The
+for each of the four stages, one metrics record and one completion (11 writes
+per run). The
 report gives write throughput, latency percentiles and errors, then reads every
 acknowledged record back through the backend to check that none was lost.
 
@@ -12,15 +13,15 @@ To add one, subclass Backend below and register it in BACKENDS.
 Single node, many processes (from the repository root). `run` wipes --path
 first, so use a dedicated location:
 
-    python -m scripts.bench_db run --backend sqlite --path /lustre/me/bench/oth.sqlite \
+    python -m scripts.bench_db_write run --backend sqlite --path /lustre/me/bench/oth.sqlite \
         --processes 32 --runs 50
 
 Many nodes, one shared database (what an HPC site actually looks like):
 
-    python -m scripts.bench_db prepare --backend text_file --path /lustre/me/bench/tf
-    srun -N 8 --ntasks-per-node 16 python -m scripts.bench_db worker \
+    python -m scripts.bench_db_write prepare --backend text_file --path /lustre/me/bench/tf
+    srun -N 8 --ntasks-per-node 16 python -m scripts.bench_db_write worker \
         --backend text_file --path /lustre/me/bench/tf --runs 50
-    python -m scripts.bench_db report --backend text_file --path /lustre/me/bench/tf
+    python -m scripts.bench_db_write report --backend text_file --path /lustre/me/bench/tf
 
 `prepare` and `run` delete any previous database and worker results at --path.
 `clean` deletes them without starting anything. Worker stats are written to
@@ -43,7 +44,15 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 from oth.config import OthctlRuntimeConfig, set_config
-from oth.db import Event, EventName, EventState, Metrics, Run
+from oth.db import (
+    Completion,
+    Event,
+    EventName,
+    EventState,
+    FinalState,
+    Metrics,
+    Run,
+)
 from oth.db.schema import DatabaseBackend, DatabaseError
 from oth.db.sqlite import SQLiteDatabase
 from oth.db.text_file import TextFileDatabase
@@ -191,7 +200,12 @@ def worker(args: argparse.Namespace) -> None:
         run = Run("bench", "stress", "/src", "/run", "/build", "u", label, "m")
         if not timed(latencies, errors, db.log_run, run):
             continue  # without its run, the other writes would only fail
-        entry = {"run_id": str(run.run_id), "events": 0, "metrics": False}
+        entry = {
+            "run_id": str(run.run_id),
+            "events": 0,
+            "metrics": False,
+            "completion": False,
+        }
         acked.append(entry)
         for name in EventName:
             for state in STATES:
@@ -204,6 +218,14 @@ def worker(args: argparse.Namespace) -> None:
             errors,
             db.log_metrics,
             Metrics(run.run_id, {"flops": 1.5e9, "seconds": 12.3, "ok": True}),
+        )
+        entry["completion"] = timed(
+            latencies,
+            errors,
+            db.log_completion,
+            Completion(
+                run.run_id, FinalState.SUCCESSFUL, job_id="12345", exit_code=0
+            ),
         )
         # a random pause per run keeps the workers from writing in lockstep
         time.sleep(random.uniform(*args.think))
@@ -275,6 +297,8 @@ def report(args: argparse.Namespace) -> int:
         missing += max(0, entry["events"] - len(db.get_events(entry["run_id"])))
         if entry["metrics"] and db.get_metrics(entry["run_id"]) is None:
             missing += 1
+        if entry["completion"] and db.get_completion(entry["run_id"]) is None:
+            missing += 1
     if missing:
         problems.append(f"{missing} acknowledged records are missing")
     if errors:
@@ -304,7 +328,7 @@ def run_local(args: argparse.Namespace) -> int:
     command = [
         sys.executable,
         "-m",
-        "scripts.bench_db",
+        "scripts.bench_db_write",
         "worker",
         "--backend",
         args.backend,
@@ -334,7 +358,7 @@ def main() -> int:
         ("clean", clean, "delete the database and worker results"),
     ):
         p = sub.add_parser(name, help=help_text)
-        p.add_argument("--backend", choices=sorted(BACKENDS), default="sqlite")
+        p.add_argument("--backend", choices=sorted(BACKENDS), default="text_file")
         p.add_argument("--path", type=Path, required=True, help="database location")
         if name in ("run", "worker"):
             p.add_argument("--runs", type=int, default=50, help="runs per worker")

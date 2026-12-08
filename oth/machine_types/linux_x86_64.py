@@ -62,7 +62,9 @@ class Linux_x86_64(BaseMachine):
         run_archive = self.apptest.get_path_to_runarchive()
         harness_parameters['log_execute_start'] = log_execute_start(run_id, prefix, run_archive)
         harness_parameters['log_execute_end'] = log_execute_end(run_id, prefix, run_archive)
-        harness_parameters['check_run'] = check_run_command(run_id, prefix)
+        harness_parameters['check_run'] = check_run_command(
+            run_id, prefix, self.apptest.get_path_to_test(), run_archive
+        )
         self._rgt_test.harness_parameters.update(harness_parameters)
         self._rgt_test.print_test_parameters()
 

@@ -1,8 +1,9 @@
 """Log one event of a run to the database, from inside a batch job.
 
-    python -m oth.job.event --run-id ID --name EXECUTE --state STARTED
+    python -m oth.job.event --run-id ID --name EXECUTE --state STARTED \
+        --path-to-run DIR
     python -m oth.job.event --run-id ID --name EXECUTE --state FAILED \
-        --details '{"exit_code": 3}'
+        --path-to-run DIR --details '{"exit_code": 3}'
 """
 
 import argparse as ap
@@ -50,42 +51,36 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--path-to-run",
         type=Path,
-        help="the run archive of the run, to write the event file when the run "
-        "is not in a database",
+        required=True,
+        help="the run archive of the run, where the event file is written",
     )
     args = parser.parse_args(argv)
 
     cfg = init_config()
     oh.configure_from_config(cfg)
-    db = get_db_hub()
 
-    run = db.get_run(args.run_id)
-    path_to_run = args.path_to_run or (None if run is None else run.path_to_run)
+    path_to_run = args.path_to_run
 
-    # Share the log file of the run, when the run archive is known
-    if path_to_run is not None:
-        oh.configure(
-            log_file=str(
-                Path(
-                    path_to_run,
-                    AppTestLayout.test_logfile_dirname,
-                    AppTestLayout.app_logger_filename,
-                )
-            ),
-            console_log_level="WARNING",
-            file_log_level="INFO",
+    # Share the log file of the run
+    oh.configure(
+        log_file=str(
+            Path(
+                path_to_run,
+                AppTestLayout.test_logfile_dirname,
+                AppTestLayout.app_logger_filename,
+            )
         )
+    )
 
     try:
-        event_files.log_event(
-            Event(
-                args.run_id,
-                EventName(args.name),
-                EventState(args.state),
-                details=args.details,
-            ),
-            path_to_run,
+        event = Event(
+            args.run_id,
+            EventName(args.name),
+            EventState(args.state),
+            details=args.details,
         )
+        get_db_hub().log_event(event)
+        event_files.write_event_file(event, path_to_run)
     except (TypeError, ValueError) as e:
         oh.log_error(f"The event is not logged to the database: {e}")
         return 1

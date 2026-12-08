@@ -52,27 +52,22 @@ def event_command(
     name: str,
     state: str,
     prefix: str,
-    path_to_run: Optional[str] = None,
+    path_to_run: str,
 ) -> str:
-    """The command that logs an event. Given the run archive, the event is also written
-    there when the run is not in a database."""
+    """The command that logs an event and writes its file to the run archive."""
     command = f"{prefix} -m oth.job.event --run-id {run_id} --name {name} --state {state}"
     return command + _run_archive_option(path_to_run)
 
 
-def _run_archive_option(path_to_run: Optional[str]) -> str:
-    return "" if path_to_run is None else f" --path-to-run {shlex.quote(path_to_run)}"
+def _run_archive_option(path_to_run: str) -> str:
+    return f" --path-to-run {shlex.quote(path_to_run)}"
 
 
-def log_execute_start(
-    run_id: str, prefix: str, path_to_run: Optional[str] = None
-) -> str:
+def log_execute_start(run_id: str, prefix: str, path_to_run: str) -> str:
     return event_command(run_id, "EXECUTE", "STARTED", prefix, path_to_run)
 
 
-def log_execute_end(
-    run_id: str, prefix: str, path_to_run: Optional[str] = None
-) -> str:
+def log_execute_end(run_id: str, prefix: str, path_to_run: str) -> str:
     """A bash function that logs the end of the execution, followed by a call to
     it, so that the template supplies the exit code: ``{{ log_execute_end }} $rc``.
 
@@ -98,5 +93,11 @@ def log_execute_end(
     )
 
 
-def check_run_command(run_id: str, prefix: str) -> str:
-    return f"{prefix} -m oth.job.check --run-id {run_id}"
+def check_run_command(
+    run_id: str, prefix: str, path_to_test: str, path_to_run: str
+) -> str:
+    return (
+        f"{prefix} -m oth.job.check --run-id {run_id}"
+        f" --path-to-test {shlex.quote(path_to_test)}"
+        f" --path-to-run {shlex.quote(path_to_run)}"
+    )

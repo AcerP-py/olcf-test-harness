@@ -35,7 +35,8 @@ def run_actions(apptest,
     db = get_db_hub()
 
     def log_event(event):
-        event_files.log_event(event, ra_dir)
+        db.log_event(event)
+        event_files.write_event_file(event, ra_dir)
 
     # Instantiate the machine for this computer.
     mymachine = MachineFactory.create_machine(apptest, separate_build_stdio=separate_build_stdio)

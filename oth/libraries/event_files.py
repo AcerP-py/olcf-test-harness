@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from typing import Dict, Optional, Union
 
-from oth.db import Event, Run, get_db_hub
+from oth.db import Event, Run
 from oth.libraries.output_hub import oh
 
 EVENTS_DIRNAME = "events"
@@ -59,16 +59,3 @@ def write_event_file(event: Event, path_to_run: Union[Path, str]) -> None:
         temporary.replace(path)
     except OSError as e:
         oh.log_error(f"The event file is not written: {e}", exc_info=True)
-
-
-def log_event(event: Event, path_to_run: Union[Path, str, None]) -> None:
-    """Log an event to the databases and to the run archive.
-
-    Without a run archive only the databases get it."""
-    get_db_hub().log_event(event)
-    if path_to_run is None:
-        oh.log_warning(
-            f"No event file for run {event.run_id}: its run archive is not known"
-        )
-        return
-    write_event_file(event, path_to_run)

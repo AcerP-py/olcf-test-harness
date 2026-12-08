@@ -3,7 +3,7 @@
 
 From the repository root:
 
-    python -m scripts.make_sample_db [--backend sqlite|text_file] [PATH]
+    python -m scripts.make_sample_db [--backend text_file|sqlite] [PATH]
 """
 
 import argparse
@@ -12,9 +12,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from oth.db import Event, EventName, EventState, Metrics, Run
+from oth.db.helpers import completion_of, final_state_of
 from oth.db.schema import DatabaseBackend
 
-from .bench_db import BACKENDS
+from .bench_db_write import BACKENDS
 
 
 def populate(db: DatabaseBackend) -> None:
@@ -83,7 +84,14 @@ def populate(db: DatabaseBackend) -> None:
                 details = {"message": error}
             elif name is EventName.SUBMIT:
                 details = {"job_id": str(42000 + index)}
-            db.log_event(Event(run.run_id, name, state, time_utc, details=details))
+            event = Event(run.run_id, name, state, time_utc, details=details)
+            db.log_event(event)
+            final_state = final_state_of(event)
+            if final_state is not None:
+                submit = db.get_event(
+                    run.run_id, EventName.SUBMIT, EventState.COMPLETED
+                )
+                db.log_completion(completion_of(event, final_state, submit))
 
             if name is EventName.CHECK:
                 failed = int(state is EventState.FAILED)
@@ -105,14 +113,14 @@ def populate(db: DatabaseBackend) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Create a sample database.")
-    parser.add_argument("--backend", choices=sorted(BACKENDS), default="sqlite")
+    parser.add_argument("--backend", choices=sorted(BACKENDS), default="text_file")
     parser.add_argument(
         "path",
         metavar="PATH",
         nargs="?",
         type=Path,
         help="where to create it: a file for sqlite, a directory for text_file "
-        "(default: ./oth_sample.sqlite or ./oth_sample_tf)",
+        "(default: ./oth_sample_tf or ./oth_sample.sqlite)",
     )
     args = parser.parse_args()
     backend = BACKENDS[args.backend]

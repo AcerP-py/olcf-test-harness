@@ -2,7 +2,7 @@ from typing import Optional
 
 from .helpers import job_id, run_status
 from .hub import DBHub
-from .schema import Event, EventName, EventState, Metrics, Run
+from .schema import Completion, Event, EventName, EventState, FinalState, Metrics, Run
 
 _hub: Optional[DBHub] = None
 
@@ -25,9 +25,11 @@ def set_db_hub(hub: Optional[DBHub]) -> None:
 
 
 __all__ = [
+    "Completion",
     "Event",
     "EventName",
     "EventState",
+    "FinalState",
     "Metrics",
     "Run",
     "get_db_hub",

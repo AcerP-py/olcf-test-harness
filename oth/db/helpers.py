@@ -2,8 +2,7 @@
 
 from typing import Optional, Sequence, Tuple
 
-from .schema import Event, EventName, EventState
-
+from .schema import Completion, Event, EventName, EventState, FinalState
 _ACTIVITY = {
     (EventName.BUILD, EventState.STARTED): "BUILDING",
     (EventName.BUILD, EventState.COMPLETED): "BUILT",
@@ -47,3 +46,33 @@ def job_id(events: Sequence[Event]) -> Optional[str]:
         ):
             return str(event.details["job_id"])
     return None
+
+
+def final_state_of(event: Event) -> Optional[FinalState]:
+    """The final state that this event ends a run in, or None if it does not.
+
+    A failed event ends the run in the failed state of its name, and a completed
+    check ends it as successful."""
+    if event.state is EventState.FAILED:
+        return FinalState(f"{event.name.value}_FAILED")
+    if event.name is EventName.CHECK and event.state is EventState.COMPLETED:
+        return FinalState.SUCCESSFUL
+    return None
+
+
+def completion_of(
+    event: Event, final_state: FinalState, submit: Optional[Event] = None
+) -> Completion:
+    """The completion that `event` ends a run with, in `final_state`.
+
+    `submit` is the SUBMIT COMPLETED event of the run, if there is one. It
+    supplies the job id. The exit code is that of the event itself."""
+    exit_code = (event.details or {}).get("exit_code")
+    return Completion(
+        event.run_id,
+        final_state,
+        time_utc=event.time_utc,
+        job_id=None if submit is None else job_id([submit]),
+        exit_code=exit_code if isinstance(exit_code, int) else None,
+    )
+

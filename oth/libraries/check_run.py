@@ -1,7 +1,7 @@
 """Checks the results of a run: the check and report commands, and the metrics.
 
-This needs no machine or scheduler. A run is found in the database by its id,
-which supplies the application, the test and where the tests live.
+This needs no machine or scheduler. The run is found from the paths of its test and
+its run archive, which the job is given. It reads nothing from the database.
 """
 
 import os
@@ -139,9 +139,13 @@ def check_apptest(apptest) -> int:
     CHECK events, and return the exit value of the check command."""
     run_id = apptest.get_harness_id()
     run_archive = apptest.get_path_to_runarchive()
-    event_files.log_event(
-        Event(run_id, EventName.CHECK, EventState.STARTED), run_archive
-    )
+    db = get_db_hub()
+
+    def log_event(event: Event) -> None:
+        db.log_event(event)
+        event_files.write_event_file(event, run_archive)
+
+    log_event(Event(run_id, EventName.CHECK, EventState.STARTED))
 
     exit_value = 1
     try:
@@ -160,38 +164,37 @@ def check_apptest(apptest) -> int:
         oh.log_critical(f"The check failed: {e}", exc_info=True)
         exit_value = 1
 
-    event_files.log_event(
+    log_event(
         Event(
             run_id,
             EventName.CHECK,
             EventState.COMPLETED if exit_value == 0 else EventState.FAILED,
-        ),
-        run_archive,
+        )
     )
     return exit_value
 
 
-def check_run(run_id: Union[UUID, str]) -> int:
-    """Check the run with this id, which must be in the database.
+def check_run(
+    run_id: Union[UUID, str],
+    path_to_test: Union[Path, str],
+    path_to_run: Union[Path, str],
+) -> int:
+    """Check the run with this id. Nothing is read from the database.
 
-    The tests root is two levels above the run's test directory, and the run
-    archive root is found from the path of the run."""
-    run = get_db_hub().get_run(run_id)
-    if run is None:
-        oh.log_critical(f"Run {run_id} is not in the database.")
-        return 1
+    The application and the test are the last two parts of `path_to_test`, the tests
+    root is two levels above it, and the run archive root is found from `path_to_run`:
+    <run_archive_root>/<app>/<test>/Run_Archive/<run id>."""
+    path_to_test = Path(path_to_test).absolute()
+    path_to_run = Path(path_to_run).absolute()
 
-    # <run_archive_root>/<app>/<test>/Run_Archive/<run id>
+    get_config().set_config_override("path_to_tests", str(path_to_test.parent.parent))
     get_config().set_config_override(
-        "path_to_tests", str(run.path_to_test.parent.parent)
-    )
-    get_config().set_config_override(
-        "path_to_run_archive", str(run.path_to_run.parents[3])
+        "path_to_run_archive", str(path_to_run.parents[3])
     )
     apptest = SubtestFactory.make_subtest(
-        name_of_application=run.application,
-        name_of_subtest=run.test,
-        tag=str(run.run_id),
+        name_of_application=path_to_test.parent.name,
+        name_of_subtest=path_to_test.name,
+        tag=str(run_id),
     )
     with oh.log_to(apptest.path_to_logfile):
         return check_apptest(apptest)

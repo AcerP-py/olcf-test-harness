@@ -10,16 +10,19 @@ from oth.config import get_config
 from oth.libraries.output_hub import oh
 
 from .schema import (
+    Completion,
     DatabaseBackend,
     DatabaseDuplicateRecordError,
     DatabaseRunNotFoundError,
     Event,
     EventName,
     EventState,
+    FinalState,
     Metrics,
     Run,
     _to_event_name,
     _to_event_state,
+    _to_final_state,
     _to_uuid,
     sort_events,
 )
@@ -126,6 +129,20 @@ CREATE TABLE IF NOT EXISTS metrics (
         ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS completions (
+    run_id      BLOB PRIMARY KEY CHECK (length(run_id) = 16),
+    time_utc    INTEGER NOT NULL,
+    final_state TEXT NOT NULL CHECK (
+        final_state IN ({final_states})
+    ),
+    job_id      TEXT,
+    exit_code   INTEGER,
+
+    FOREIGN KEY (run_id)
+        REFERENCES runs(run_id)
+        ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_runs_time_utc
     ON runs(time_utc DESC, run_id DESC);
 
@@ -156,7 +173,15 @@ SELECT
     {time} AS time_utc,
     metrics
 FROM metrics;
+
+CREATE VIEW IF NOT EXISTS v_completions AS
+SELECT
+    {uuid} AS run_id,
+    {time} AS time_utc,
+    final_state, job_id, exit_code
+FROM completions;
 """.format(
+        final_states=", ".join(f"'{state.value}'" for state in FinalState),
         uuid=(
             "lower(substr(hex(run_id), 1, 8) || '-' || substr(hex(run_id), 9, 4)"
             " || '-' || substr(hex(run_id), 13, 4) || '-' || substr(hex(run_id), 17, 4)"
@@ -243,17 +268,24 @@ FROM metrics;
         ):
             raise DatabaseRunNotFoundError(str(_to_uuid(run_id)))
 
-    @staticmethod
+    @classmethod
     def _insert(
+        cls,
         conn: sqlite3.Connection,
         statement: str,
         values: Tuple,
         record: str,
         stream: str,
+        run_id: Optional[Union[UUID, str]] = None,
     ) -> None:
+        """Insert a record. An integrity error is a duplicate record or, when `run_id`
+        is given, possibly a run that is not there, since the foreign key fails with
+        the same error. Only then is the run looked up, to tell which one it was."""
         try:
             conn.execute(statement, values)
         except sqlite3.IntegrityError:
+            if run_id is not None:
+                cls._require_run(conn, run_id)
             raise DatabaseDuplicateRecordError(record, stream) from None
 
     # ----------------------------------------------------------------- writes
@@ -280,7 +312,6 @@ FROM metrics;
         record: dict = event.as_dict()
 
         with self._transaction() as conn:
-            self._require_run(conn, event.run_id)
             self._insert(
                 conn,
                 "INSERT INTO events (run_id, name, state, time_utc, details) "
@@ -296,6 +327,7 @@ FROM metrics;
                 ),
                 event.as_json(),
                 "events",
+                event.run_id,
             )
         oh.log_debug(
             f"SQLite database at {self.path} stored {event.name.value} "
@@ -306,7 +338,6 @@ FROM metrics;
         record: dict = metrics.as_dict()
 
         with self._transaction() as conn:
-            self._require_run(conn, metrics.run_id)
             self._insert(
                 conn,
                 "INSERT INTO metrics (run_id, time_utc, metrics) VALUES (?, ?, ?)",
@@ -317,9 +348,35 @@ FROM metrics;
                 ),
                 metrics.as_json(),
                 "metrics",
+                metrics.run_id,
             )
         oh.log_debug(
             f"SQLite database at {self.path} stored metrics for run {metrics.run_id}"
+        )
+
+    def log_completion(self, completion: Completion) -> None:
+        record: dict = completion.as_dict()
+
+        with self._transaction() as conn:
+            self._insert(
+                conn,
+                "INSERT INTO completions "
+                "(run_id, time_utc, final_state, job_id, exit_code) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (
+                    _blob(completion.run_id),
+                    _to_micros(completion.time_utc),
+                    record["final_state"],
+                    record["job_id"],
+                    record["exit_code"],
+                ),
+                completion.as_json(),
+                "completions",
+                completion.run_id,
+            )
+        oh.log_debug(
+            f"SQLite database at {self.path} stored completion "
+            f"{completion.final_state.value} for run {completion.run_id}"
         )
 
     # ------------------------------------------------------------------ reads
@@ -432,4 +489,21 @@ FROM metrics;
             return None
         return Metrics(
             run_id, json.loads(rows[0][1]), time_utc=_from_micros(rows[0][0])
+        )
+
+    def get_completion(self, run_id: Union[UUID, str]) -> Optional[Completion]:
+        rows: list = self._fetch(
+            "SELECT time_utc, final_state, job_id, exit_code "
+            "FROM completions WHERE run_id = ?",
+            (_blob(run_id),),
+        )
+        if not rows:
+            return None
+        time_utc, final_state, job_id, exit_code = rows[0]
+        return Completion(
+            run_id,
+            _to_final_state(final_state),
+            time_utc=_from_micros(time_utc),
+            job_id=job_id,
+            exit_code=exit_code,
         )

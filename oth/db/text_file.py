@@ -11,6 +11,7 @@ from oth.config import get_config
 from oth.libraries.output_hub import oh
 
 from .schema import (
+    Completion,
     DatabaseBackend,
     DatabaseCorruptedRecordError,
     DatabaseDuplicateRecordError,
@@ -22,6 +23,7 @@ from .schema import (
     Run,
     _to_event_name,
     _to_event_state,
+    _to_final_state,
     _to_uuid,
     sort_events,
     to_utc_datetime,
@@ -63,6 +65,7 @@ class TextFileDatabase(DatabaseBackend):
     _RECORDS_DIR: str = "__records__"
     _RUN_FILE: str = "run.json"
     _METRICS_FILE: str = "metrics.json"
+    _COMPLETION_FILE: str = "completion.json"
     _EVENTS_DIR: str = "events"
     _TIME_INDEX: str = "__index_time_utc__"
     _ENCODING: str = "utf-8"
@@ -294,6 +297,17 @@ class TextFileDatabase(DatabaseBackend):
             "metrics",
         )
 
+    def log_completion(self, completion: Completion) -> None:
+        record: dict = completion.as_dict()
+        run_path: Path = self._require_run(record["run_id"])
+
+        self._create(
+            run_path.joinpath(self._COMPLETION_FILE),
+            json.dumps(record, indent=2),
+            completion.as_json,
+            "completions",
+        )
+
     def get_run(self, run_id: Union[UUID, str]) -> Optional[Run]:
         rid: str = str(_to_uuid(run_id))
         return self._load(
@@ -412,4 +426,17 @@ class TextFileDatabase(DatabaseBackend):
         return self._load(
             self._run_path(rid).joinpath(self._METRICS_FILE),
             lambda r: Metrics(rid, r["metrics"], time_utc=r["time_utc"]),
+        )
+
+    def get_completion(self, run_id: Union[UUID, str]) -> Optional[Completion]:
+        rid: str = str(_to_uuid(run_id))
+        return self._load(
+            self._run_path(rid).joinpath(self._COMPLETION_FILE),
+            lambda r: Completion(
+                rid,
+                _to_final_state(r["final_state"]),
+                time_utc=r["time_utc"],
+                job_id=r.get("job_id"),
+                exit_code=r.get("exit_code"),
+            ),
         )

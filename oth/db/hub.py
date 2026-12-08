@@ -7,7 +7,9 @@ from uuid import UUID
 from oth.config import get_config
 from oth.libraries.output_hub import oh
 
+from .helpers import completion_of, final_state_of
 from .schema import (
+    Completion,
     DatabaseBackend,
     DatabaseDuplicateRecordError,
     DatabaseError,
@@ -38,11 +40,12 @@ class DBHub:
         self.db_backends: List[DatabaseBackend] = []
 
         cfg = get_config()
-        # Reads use the first backend that has the record, so SQLite goes first
-        if cfg.db_sqlite_enable == "1":
-            self._add_backend(SQLiteDatabase)
+        # Reads use the first backend that has the record, so the text file
+        # database, the default, goes first
         if cfg.db_tf_enable == "1":
             self._add_backend(TextFileDatabase)
+        if cfg.db_sqlite_enable == "1":
+            self._add_backend(SQLiteDatabase)
 
     def _add_backend(self, backend_type: Callable[[], DatabaseBackend]) -> None:
         try:
@@ -75,8 +78,24 @@ class DBHub:
     def log_event(self, event: Event) -> None:
         self._log_all("events", lambda b: b.log_event(event))
 
+        final_state = final_state_of(event)
+        if final_state is None:
+            return
+        try:
+            submit = self.get_event(
+                event.run_id, EventName.SUBMIT, EventState.COMPLETED
+            )
+            completion = completion_of(event, final_state, submit)
+        except (TypeError, ValueError) as e:
+            oh.log_error(f"The completion of run {event.run_id} is not logged: {e}")
+            return
+        self.log_completion(completion)
+
     def log_metrics(self, metrics: Metrics) -> None:
         self._log_all("metrics", lambda b: b.log_metrics(metrics))
+
+    def log_completion(self, completion: Completion) -> None:
+        self._log_all("completions", lambda b: b.log_completion(completion))
 
     def _get_first(self, what: str, read: Callable[[DatabaseBackend], Optional[T]]):
         """The first result from a readable backend that has one, or None."""
@@ -96,7 +115,6 @@ class DBHub:
         return None
 
     def get_run(self, run_id: Union[UUID, str]) -> Optional[Run]:
-        """The run from the first readable backend that has it, or None."""
         return self._get_first(f"run {run_id}", lambda b: b.get_run(run_id))
 
     def get_runs(
@@ -107,7 +125,6 @@ class DBHub:
         application: Optional[str] = None,
         test: Optional[str] = None,
     ) -> List[Run]:
-        """The runs from the first readable backend that has any, newest first."""
         return (
             self._get_first(
                 "runs",
@@ -128,21 +145,23 @@ class DBHub:
         name: Union[EventName, str],
         state: Union[EventState, str],
     ) -> Optional[Event]:
-        """The event from the first readable backend that has it, or None."""
         return self._get_first(
             f"event {name} {state} of run {run_id}",
             lambda b: b.get_event(run_id, name, state),
         )
 
     def get_events(self, run_id: Union[UUID, str]) -> List[Event]:
-        """The events of the run from the first readable backend that has any."""
         return (
             self._get_first(f"events of run {run_id}", lambda b: b.get_events(run_id))
             or []
         )
 
     def get_metrics(self, run_id: Union[UUID, str]) -> Optional[Metrics]:
-        """The metrics from the first readable backend that has them, or None."""
         return self._get_first(
             f"metrics of run {run_id}", lambda b: b.get_metrics(run_id)
+        )
+
+    def get_completion(self, run_id: Union[UUID, str]) -> Optional[Completion]:
+        return self._get_first(
+            f"completion of run {run_id}", lambda b: b.get_completion(run_id)
         )

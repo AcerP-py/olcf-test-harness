@@ -152,7 +152,7 @@ class OthctlRuntimeConfig:
         self.node_metadata_file = get("OTHCTL_NODE_LOCATION_FILE", default="NONE")
 
         # Database settings
-        self.db_tf_enable = get("OTHCTL_DB_TF_ENABLE", default="0", regex=r"^[0-1]$")
+        self.db_tf_enable = get("OTHCTL_DB_TF_ENABLE", default="1", regex=r"^[0-1]$")
         # The paths default to the tests directory. Without it they stay unset, and
         # validate_database() reports that if the backend is enabled.
         self.db_tf_path = get(
@@ -160,7 +160,7 @@ class OthctlRuntimeConfig:
         )
 
         self.db_sqlite_enable = get(
-            "OTHCTL_DB_SQLITE_ENABLE", default="1", regex=r"^[0-1]$"
+            "OTHCTL_DB_SQLITE_ENABLE", default="0", regex=r"^[0-1]$"
         )
         self.db_sqlite_path = get(
             "OTHCTL_DB_SQLITE_PATH", default=self._in_tests_directory("sqlite.db")
