@@ -44,8 +44,19 @@ class AppTestLayout:
     test_build_dirname = "build_directory"
     test_run_dirname = "work_directory"
 
-    def __init__(self, name_of_application, name_of_subtest, harness_id=None):
-        """The roots come from the config: OTHCTL_PATH_TO_TESTS and OTHCTL_PATH_TO_RUN_ARCHIVE."""
+    def __init__(
+        self,
+        name_of_application,
+        name_of_subtest,
+        harness_id=None,
+        reuse_build_from: Optional[str] = None,
+    ):
+        """The roots come from the config: OTHCTL_PATH_TO_TESTS and OTHCTL_PATH_TO_RUN_ARCHIVE.
+
+        ``reuse_build_from`` is the build directory of an earlier run that this
+        run uses instead of building again.
+        """
+        self.reuse_build_from = reuse_build_from
         self._appname = name_of_application
         self._testname = name_of_subtest
         self._testid = harness_id or unique_harness_id()
@@ -144,9 +155,8 @@ class AppTestLayout:
         if self._workspace is None:
             return None
         # Redirect to the build of another test when reusing a build
-        reuse = get_config().reuse_build_from
-        if reuse and Path(reuse).exists():
-            return reuse
+        if self.reuse_build_from:
+            return str(self.reuse_build_from)
         return str(self._workspace / self.test_build_dirname)
 
     def get_path_to_workspace_run(self) -> Optional[str]:
@@ -180,9 +190,9 @@ class AppTestLayout:
 
         # When reusing a build, link the workspace to it. If the workspace already has a
         # build directory it is the current test's own, so leave it alone.
-        reuse = get_config().reuse_build_from
+        reuse = self.reuse_build_from
         ws_build = ws_dir / self.test_build_dirname
-        if reuse and Path(reuse).exists() and not ws_build.exists():
+        if reuse and not ws_build.exists():
             try_symlink(reuse, ws_build)
         try_symlink(build_dir, ra_dir / self.test_build_dirname)
         try_symlink(run_dir, ra_dir / self.test_run_dirname)

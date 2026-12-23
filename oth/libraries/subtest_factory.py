@@ -35,7 +35,12 @@ class SubtestFactory:
     #                                                                 @
     # @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
     @staticmethod
-    def make_subtest(name_of_application=None, name_of_subtest=None, tag=None):
+    def make_subtest(
+        name_of_application=None,
+        name_of_subtest=None,
+        tag=None,
+        reuse_build_from=None,
+    ):
         """Returns an instance of a subtest object.
 
         Notes
@@ -53,12 +58,17 @@ class SubtestFactory:
         tag : str
             A string that serves as unique identifier for a subtest test iteration.
 
+        reuse_build_from : str, optional
+            The build directory of an earlier run, which this run uses
+            instead of building again.
+
         """
 
         a_subtest = Subtest(
             name_of_application=name_of_application,
             name_of_subtest=name_of_subtest,
             tag=tag,
+            reuse_build_from=reuse_build_from,
         )
         return a_subtest
 

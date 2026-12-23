@@ -1,6 +1,6 @@
 """Checks the results of a run: the check and report commands, and the metrics.
 
-This needs no machine or scheduler. The run is found from the paths of its test and
+This needs no scheduler. The run is found from the paths of its test and
 its run archive, which the job is given. It reads nothing from the database.
 """
 
@@ -17,7 +17,13 @@ from oth.libraries import event_files
 from oth.libraries.output_hub import oh
 from oth.libraries.rgt_test import RgtTest
 from oth.libraries.subtest_factory import SubtestFactory
-from oth.machine_types.linux_utilities import _form_proper_command_line
+
+
+def form_proper_command_line(path_to_scripts: str, command_line: str) -> str:
+    """The command line with its program given as a path in the Scripts directory."""
+    program, *args = shlex.split(command_line)
+    return " ".join([f"{path_to_scripts}/{program}"] + args)
+
 
 METRICS_FILENAME = "metrics.txt"
 
@@ -88,7 +94,7 @@ def _run_in(directory: str, run: Callable[[], T]) -> T:
 
 
 def _run_check_command(apptest, check_command: str) -> int:
-    command_line = _form_proper_command_line(
+    command_line = form_proper_command_line(
         apptest.get_path_to_scripts(), check_command
     )
     oh.log_info(f"The check command line is {command_line}.")

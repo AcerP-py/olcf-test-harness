@@ -28,6 +28,7 @@ class Subtest(BaseApptest, AppTestLayout):
         name_of_subtest=None,
         number_of_iterations=-1,
         tag=None,
+        reuse_build_from=None,
     ):
 
         # Ensure that tag is not None.
@@ -41,7 +42,11 @@ class Subtest(BaseApptest, AppTestLayout):
         )
 
         AppTestLayout.__init__(
-            self, name_of_application, name_of_subtest, harness_id=tag
+            self,
+            name_of_application,
+            name_of_subtest,
+            harness_id=tag,
+            reuse_build_from=reuse_build_from,
         )
 
         self.__number_of_iterations = -1
@@ -107,12 +112,7 @@ class Subtest(BaseApptest, AppTestLayout):
         if os.path.lexists(pathtokillfile):
             os.remove(pathtokillfile)
 
-        # if reusing first build & OTHCTL_REUSE_BUILD_FROM not already set, set it
-        if reuse_first_build and not get_config().reuse_build_from:
-            # Set a dummy value so that the test driver knows to update the value
-            get_config().set_config_override("reuse_build_from", "SETME")
-
-        # if reusing first build & OTHCTL_REUSE_BUILD_FROM not already set, set it
+        reuse_build_from = None
         if reuse_build_from_id:
             # Check if test_id exists in the run archive
             target_build_runarchive_path = os.path.join(
@@ -132,8 +132,8 @@ class Subtest(BaseApptest, AppTestLayout):
                     f"Could not find build_directory from test_id {reuse_build_from_id} in {target_builddir_path}."
                 )
                 return 1
-            # if all checks pass, we're good to set it
-            get_config().set_config_override("reuse_build_from", target_builddir_path)
+            # if all checks pass, this test reuses that build
+            reuse_build_from = target_builddir_path
             oh.log_info(
                 f"Re-using build from test_id {reuse_build_from_id}, found in {target_builddir_path}."
             )
@@ -147,6 +147,8 @@ class Subtest(BaseApptest, AppTestLayout):
             self.get_name_of_subtest(),
             separate_build_stdio=separate_build_stdio,
             max_resubmit=max_resubmit,
+            reuse_build_from=reuse_build_from,
+            reuse_first_build=reuse_first_build,
         )
         if exit_status > 0:
             oh.log_critical(
