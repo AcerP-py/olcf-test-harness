@@ -145,7 +145,7 @@ def main() -> None:
         help="input file",
     )
     checkout_parser.add_argument(
-        "--app-filter",
+        "--application-filter",
         default=[],
         type=comma_separated_items,
         required=False,
@@ -232,7 +232,7 @@ def main() -> None:
         help="re-use build from specified test ID",
     )
     run_parser.add_argument(
-        "--app-filter",
+        "--application-filter",
         default=[],
         type=comma_separated_items,
         required=False,
@@ -307,11 +307,11 @@ def main() -> None:
                 "give both an application and a test, or neither"
             )
         if args.application and (
-            hasattr(args, "input_file") or args.app_filter or args.test_filter
+            hasattr(args, "input_file") or args.application_filter or args.test_filter
         ):
             sub_parsers.choices["run"].error(
                 "an application and test cannot be combined with "
-                "--input-file, --app-filter or --test-filter"
+                "--input-file, --application-filter or --test-filter"
             )
     if args.subcommand in ("status", "update") and args.start < args.end:
         (status_parser if args.subcommand == "status" else update_parser).error(

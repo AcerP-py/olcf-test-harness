@@ -9,7 +9,7 @@ creates an instance of subtest.
 # Python imports
 
 # Harness imports
-from oth.libraries.apptest import Subtest
+from oth.libraries.apptest import AppTest
 
 
 class SubtestFactory:
@@ -64,7 +64,7 @@ class SubtestFactory:
 
         """
 
-        a_subtest = Subtest(
+        a_subtest = AppTest(
             name_of_application=name_of_application,
             name_of_subtest=name_of_subtest,
             tag=tag,

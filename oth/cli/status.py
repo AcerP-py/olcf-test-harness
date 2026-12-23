@@ -174,10 +174,10 @@ def _render(db, args: ap.Namespace) -> str:
                 scheduler="SCHEDULER",
                 status="STATUS",
                 test="TEST",
-            )
+            ).rstrip()
         ]
         for row in shown:
-            parts.append(format_str.format(**row))
+            parts.append(format_str.format(**row).rstrip())
     except Exception:
         oh.log_critical(f"invalid status format: {format_str!r}", exc_info=True)
         sys.exit(1)

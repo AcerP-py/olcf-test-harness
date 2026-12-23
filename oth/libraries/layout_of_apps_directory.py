@@ -106,6 +106,12 @@ class AppTestLayout:
 
     # The getters return strings: callers build commands and template values from them.
 
+    def get_name_of_application(self):
+        return self._appname
+
+    def get_name_of_subtest(self):
+        return self._testname
+
     def get_harness_id(self):
         return self._testid
 

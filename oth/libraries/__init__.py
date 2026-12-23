@@ -1,6 +1,5 @@
 __all__ = [
     "apptest",
-    "base_apptest",
     "command_line",
     "config_file",
     "get_machine_name",

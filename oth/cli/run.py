@@ -1,25 +1,25 @@
 import argparse as ap
 import sys
 
-from oth.libraries.input_files import OthInputFile
 from oth.libraries.output_hub import oh
 from oth.libraries.regression_test import Harness
+from oth.test_input_file import TestInputFile
 
 
 def run(args: ap.Namespace) -> None:
 
     if args.application:
-        input_file = OthInputFile(tests=[(args.application, args.test)])
+        input_file = TestInputFile(tests=[(args.application, args.test)])
     else:
         oh.log_info("reading the harness input file")
-        input_file = OthInputFile(
-            inputfilename=getattr(args, "input_file", "oth.input"),
-            app_filter=args.app_filter,
+        input_file = TestInputFile(
+            path=getattr(args, "input_file", "oth.input"),
+            application_filter=args.application_filter,
             test_filter=args.test_filter,
         )
         oh.log_info("completed reading the harness input file")
 
-    if len(input_file.get_tests()) == 0:
+    if len(input_file.tests) == 0:
         oh.print("No tests were found in the input file. Aborting!")
         sys.exit(0)
 

@@ -33,7 +33,7 @@ class Harness:
         max_resubmit=0,
         shuffle=False,
     ):
-        self.__tests = oth_input_file.get_tests()
+        self.__tests = oth_input_file.tests
         self.__apptests_dict = collections.OrderedDict()
         self.__app_subtests = []
         self.__stdout_stderr = stdout_stderr
@@ -130,7 +130,6 @@ class Harness:
         """Builds and submits one subtest."""
         return apptest.start_application_test(
             subtest,
-            self.__stdout_stderr,
             self.__separate_build_stdio,
             self.__reuse_first_build,
             self.__reuse_build_from_id,
