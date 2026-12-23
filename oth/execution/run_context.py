@@ -90,13 +90,16 @@ class RunContext:
             if self.reuse_first_build or self.apptest.reuse_build_from
             else None
         )
-        self.test_config.harness_parameters = {
-            "max_submissions": str(max_submissions),
-            "resubmit_run": resubmit_run_command(
-                self._job_prefix,
-                self.apptest.get_name_of_application(),
-                self.apptest.get_name_of_subtest(),
-                max_submissions,
-                reuse_build,
-            ),
-        }
+        # Not through the setter: resubmit_run is not a key of the input file
+        self.test_config.harness_parameters.update(
+            {
+                "max_submissions": str(max_submissions),
+                "resubmit_run": resubmit_run_command(
+                    self._job_prefix,
+                    self.apptest.get_name_of_application(),
+                    self.apptest.get_name_of_subtest(),
+                    max_submissions,
+                    reuse_build,
+                ),
+            }
+        )

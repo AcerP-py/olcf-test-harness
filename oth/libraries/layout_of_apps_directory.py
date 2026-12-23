@@ -60,7 +60,7 @@ class AppTestLayout:
         self._appname = name_of_application
         self._testname = name_of_subtest
         self._testid = harness_id or unique_harness_id()
-        self._workspace = None
+        self._workspace: Optional[Path] = None
 
         app = Path(str(get_config().path_to_tests), name_of_application)
         test = app / name_of_subtest
@@ -183,6 +183,8 @@ class AppTestLayout:
         """Links the workspace and the run archive directory to each other."""
         ra_dir = self._paths["runarchive"]
         ws_dir = self._workspace
+        if ws_dir is None:
+            raise ValueError("The workspace has not been created.")
         build_dir = self.get_path_to_workspace_build()
         run_dir = self.get_path_to_workspace_run()
 
